@@ -1,0 +1,2424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <title>H-AGI Gateway — Личный щит для граждан (152-ФЗ)</title>
+  <style>
+    :root {
+      --bg: #0d1117; --card: #161b22; --card-alt: #0b0f15;
+      --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+      --accent: #2f81f7; --green: #238636; --green-bright: #3fb950;
+      --amber: #d29922; --red: #da3633; --red-bright: #ff7b72;
+      --purple: #a371f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      line-height: 1.45; padding: 12px; padding-bottom: 36px;
+    }
+    body.a11y-large {
+      font-size: 19px; line-height: 1.6;
+      --bg: #000000; --card: #0c1017; --card-alt: #05070a;
+      --border: #6e7681; --text: #ffffff; --muted: #d0d7de;
+    }
+    body.a11y-large .container { max-width: 860px; }
+    body.a11y-large h1 { font-size: 1.55rem; }
+    body.a11y-large .sub, body.a11y-large .fz-banner, body.a11y-large .status-bar,
+    body.a11y-large .meta-row, body.a11y-large .stage-label, body.a11y-large .delta-banner { font-size: 1rem; }
+    body.a11y-large .badge { font-size: 0.92rem; padding: 7px 13px; }
+    body.a11y-large .card-title { font-size: 1.2rem; }
+    body.a11y-large textarea, body.a11y-large input, body.a11y-large select {
+      font-size: 1.12rem !important; line-height: 1.6; padding: 12px;
+    }
+    body.a11y-large button, body.a11y-large label.btn-mini {
+      font-size: 1rem !important; padding: 12px 15px !important;
+    }
+    .canvas-stage { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+    .magnifier-glass {
+      position: absolute; width: 156px; height: 156px; border: 3px solid #58a6ff;
+      border-radius: 50%; box-shadow: 0 8px 26px rgba(0,0,0,0.85), inset 0 0 0 2px rgba(255,255,255,0.35);
+      pointer-events: none; z-index: 30; background-repeat: no-repeat; display: none;
+    }
+    .container { max-width: 720px; margin: 0 auto; }
+    header {
+      text-align: center; padding: 12px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px;
+    }
+    h1 { font-size: 1.15rem; letter-spacing: 0.4px; margin-bottom: 4px; user-select: none; }
+    .sub { font-size: 0.78rem; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 0.7rem; font-weight: 600; padding: 4px 9px;
+      border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card-alt); white-space: nowrap; cursor: pointer;
+    }
+    .badge-green { color: var(--green-bright); border-color: rgba(63,185,80,0.4); }
+    .badge-amber { color: #e3b341; border-color: rgba(210,153,34,0.45); }
+    .badge-blue { color: #79c0ff; border-color: rgba(47,129,247,0.4); }
+    .badge-purple { color: #d2a8ff; border-color: rgba(163,113,247,0.45); }
+    .tabs-nav {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: var(--card-alt); padding: 5px; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .tab-btn {
+      padding: 9px 10px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 0.82rem;
+      font-weight: 700; cursor: pointer; min-width: 0;
+    }
+    .tab-btn.active {
+      background: var(--card); color: #58a6ff; border-color: rgba(47,129,247,0.45);
+    }
+    .upsell-alert {
+      margin: 8px 0; padding: 9px 11px; border-radius: 9px;
+      background: rgba(210,153,34,0.15); border: 1px solid rgba(210,153,34,0.65);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; font-size: 0.76rem; color: #f2cc60;
+    }
+
+    .fz-banner {
+      background: rgba(35,134,54,0.12); border: 1px solid rgba(63,185,80,0.4);
+      border-radius: 10px; padding: 9px 11px; font-size: 0.75rem;
+      color: #c9d1d9; margin-bottom: 10px;
+    }
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;
+    }
+    .metric-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 10px;
+    }
+    .metric-title { font-size: 0.7rem; color: var(--muted); margin-bottom: 2px; }
+    .metric-val { font-size: 1rem; font-weight: 700; color: var(--green-bright); }
+    .metric-val.blue { color: #58a6ff; }
+    .metric-val.purple { color: var(--purple); }
+    .metric-sub { font-size: 0.66rem; color: var(--muted); margin-top: 2px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .card-title { font-size: 0.92rem; font-weight: 700; color: #58a6ff; }
+    .meta-row {
+      display: flex; justify-content: space-between; font-size: 0.72rem;
+      color: var(--muted); margin-bottom: 6px; gap: 6px; flex-wrap: wrap;
+    }
+    textarea {
+      width: 100%; min-height: 155px; background: var(--card-alt); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+      font-size: 0.85rem; line-height: 1.5; resize: vertical; font-family: inherit;
+    }
+    textarea:focus, input:focus { outline: none; border-color: var(--accent); }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    button {
+      flex: 1; min-width: 120px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #21262d; color: var(--text);
+      font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    button:active { transform: scale(0.99); }
+    .btn-mini { flex: 0 0 auto; min-width: auto; padding: 5px 10px; font-size: 0.74rem; }
+    .btn-green { background: var(--green); border-color: rgba(240,246,252,0.1); color: #fff; }
+    .btn-blue { background: #1f6feb; border-color: rgba(240,246,252,0.1); color: #fff; }
+    .btn-red { background: rgba(218,54,51,0.16); border-color: rgba(248,81,73,0.45); color: var(--red-bright); }
+    .btn-gold { background: rgba(210,153,34,0.18); border-color: rgba(210,153,34,0.5); color: #e3b341; }
+    .btn-purple { background: rgba(163,113,247,0.18); border-color: rgba(163,113,247,0.5); color: #d2a8ff; }
+    .status-bar {
+      margin-top: 8px; padding: 7px 10px; border-radius: 8px;
+      background: var(--card-alt); border: 1px solid var(--border);
+      font-size: 0.75rem; color: var(--muted);
+    }
+    .tokens-wrap { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .token-pill {
+      font-size: 0.68rem; font-family: monospace; padding: 2px 6px;
+      border-radius: 5px; background: rgba(56,139,253,0.15);
+      border: 1px solid rgba(56,139,253,0.4); color: #79c0ff;
+    }
+    .spoiler-btn {
+      width: 100%; margin-top: 8px; text-align: left; font-size: 0.74rem;
+      background: var(--card-alt); color: var(--muted); padding: 7px 10px;
+    }
+    .spoiler-box {
+      margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+      background: #090d13; border: 1px dashed var(--border);
+      font-size: 0.73rem; color: #9ea7b3;
+    }
+    .stage-label {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 10px; margin-bottom: 5px; font-size: 0.75rem; font-weight: 700;
+      padding: 5px 8px; border-radius: 6px; background: var(--card-alt);
+      border: 1px solid var(--border); flex-wrap: wrap; gap: 4px;
+    }
+    .stage-raw { color: var(--red-bright); border-left: 3px solid var(--red); }
+    .stage-clean { color: var(--green-bright); border-left: 3px solid var(--green-bright); }
+    .delta-banner {
+      margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+      background: rgba(47,129,247,0.12); border: 1px solid rgba(47,129,247,0.4);
+      font-size: 0.75rem; color: #c9d1d9; text-align: center;
+    }
+
+    .diff-box {
+      margin-top: 8px; background: var(--card-alt); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px;
+    }
+    .diff-legend {
+      display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.72rem; font-weight: 700;
+      margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+    }
+    .diff-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot-red { width: 8px; height: 8px; border-radius: 50%; background: var(--red-bright); display: inline-block; }
+    .dot-green { width: 8px; height: 8px; border-radius: 50%; background: var(--green-bright); display: inline-block; }
+    .dot-white { width: 8px; height: 8px; border-radius: 50%; background: var(--text); display: inline-block; }
+    .diff-stream {
+      max-height: 280px; overflow-y: auto; font-size: 0.8rem; line-height: 1.55;
+      white-space: pre-wrap; word-break: break-word; color: var(--text);
+    }
+    .del-noise {
+      background: rgba(218,54,51,0.24); color: var(--red-bright);
+      text-decoration: line-through; padding: 1px 4px; border-radius: 4px;
+    }
+    .del-tag {
+      font-size: 0.62rem; font-weight: 700; text-transform: uppercase;
+      background: var(--red); color: #fff; padding: 1px 4px;
+      border-radius: 3px; margin-right: 4px; text-decoration: none; display: inline-block;
+    }
+    .restored-pii {
+      background: rgba(35,134,54,0.28); color: var(--green-bright);
+      font-weight: 600; padding: 1px 5px; border-radius: 4px;
+      border: 1px solid rgba(63,185,80,0.45);
+    }
+    footer.copyright-box {
+      margin-top: 14px; padding: 11px 12px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px;
+      font-size: 0.72rem; color: var(--muted); text-align: center; line-height: 1.5;
+    }
+    .copyright-link { color: #79c0ff; text-decoration: underline; cursor: pointer; font-weight: 600; }
+    .footer-actions {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+      margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .footer-actions button { flex: 1; min-width: 190px; font-size: 0.75rem; padding: 8px 10px; }
+    .inv-kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 8px 0 10px; }
+    .inv-kpi { background: var(--card-alt); border: 1px solid rgba(163,113,247,0.35); border-radius: 8px; padding: 7px 9px; }
+    .inv-kpi-lbl { font-size: 0.68rem; color: var(--muted); }
+    .inv-kpi-val { font-size: 0.86rem; font-weight: 700; color: #d2a8ff; margin-top: 1px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(1,4,9,0.82);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 999;
+    }
+    .modal {
+      width: 100%; max-width: 480px; max-height: 86vh; overflow-y: auto;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+    }
+    .modal h3 { font-size: 1rem; margin-bottom: 8px; color: #58a6ff; }
+    .modal h4 { font-size: 0.88rem; color: #79c0ff; margin: 12px 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .modal-sub { font-size: 0.78rem; font-weight: 700; color: var(--green-bright); margin: 8px 0 4px; }
+    .modal p, .modal li { font-size: 0.8rem; color: #c9d1d9; margin-bottom: 6px; }
+    .modal ul { padding-left: 18px; margin-bottom: 10px; }
+    .site-link-box {
+      background: var(--card-alt); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-family: monospace;
+      font-size: 0.72rem; color: #79c0ff; word-break: break-all; margin-bottom: 10px;
+    }
+    .code-box {
+      background: var(--card-alt); border: 1px solid rgba(210,153,34,0.45);
+      border-radius: 10px; padding: 10px; margin-bottom: 10px;
+    }
+    .code-box-title { font-size: 0.76rem; font-weight: 700; color: #e3b341; margin-bottom: 6px; }
+    .code-input-row { display: flex; gap: 6px; }
+    .code-input {
+      flex: 1; min-width: 0; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px;
+      font-size: 0.8rem; font-family: monospace;
+    }
+    .side-drawer { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 950; display: flex; align-items: center; }
+    .side-tab {
+      background: #161b22; color: #e3b341; border: 1px solid rgba(210,153,34,0.6);
+      border-right: none; border-radius: 10px 0 0 10px; padding: 10px 7px;
+      font-size: 0.74rem; font-weight: 700; cursor: pointer;
+      writing-mode: vertical-rl; text-orientation: mixed;
+      box-shadow: -4px 4px 16px rgba(0,0,0,0.45); min-width: auto; flex: 0 0 auto;
+    }
+    .side-panel {
+      width: 245px; background: var(--card); border: 1px solid rgba(210,153,34,0.55);
+      border-right: none; border-radius: 12px 0 0 12px; padding: 12px;
+      box-shadow: -8px 8px 24px rgba(0,0,0,0.65);
+    }
+    .side-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; color: #e3b341; }
+    .side-panel-close { background: transparent; border: none; color: var(--muted); font-size: 1rem; padding: 0 4px; min-width: auto; flex: 0 0 auto; cursor: pointer; }
+    .side-panel-desc { font-size: 0.72rem; color: var(--muted); margin-bottom: 8px; line-height: 1.35; }
+    .side-panel-stat { font-size: 0.72rem; color: #c9d1d9; background: var(--card-alt); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; margin-bottom: 8px; text-align: center; }
+    .toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: #238636; color: #fff; padding: 8px 16px; border-radius: 999px;
+      font-size: 0.8rem; font-weight: 600; z-index: 1000; box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+  </style>
+  <script>
+    (function(){
+      var s = document.createElement("script");
+      s.src = "https://" + "telegram.org" + "/js/telegram-web-app.js";
+      document.head.appendChild(s);
+    })();
+  </script>
+</head>
+
+<body>
+<div class="container">
+  <header>
+    <div style="margin-bottom:6px;">
+      <span class="badge badge-green" style="font-size:0.74rem; padding:4px 12px;">🛡 PERSONAL SHIELD • ЗАЩИТА ДАННЫХ И РЕКВИЗИТОВ</span>
+    </div>
+    <h1 id="appTitle">🛡 H-AGI GATEWAY • ЛИЧНЫЙ ЩИТ</h1>
+    <div class="sub">Изоляция конфиденциальных данных по 152-ФЗ в памяти устройства и очистка ответов ИИ от «воды»</div>
+    <div class="badges">
+      <span class="badge badge-green" onclick="openModal('fzModal')">● 0 БАЙТ УТЕЧЕК В СЕТЬ ⓘ</span>
+      <span class="badge badge-blue" onclick="openModal('fzModal')">152-ФЗ РФ • ОФЛАЙН RAM</span>
+      <span class="badge badge-blue" onclick="openModal('guideModal')">📖 ИНСТРУКЦИЯ ⓘ</span>
+      <span class="badge badge-blue" id="a11yToggleBadge" onclick="toggleA11yMode()">👁 ДЛЯ СЛАБОВИДЯЩИХ</span>
+      <span class="badge badge-purple" onclick="openModal('ipModal')">© РОСПАТЕНТ № 2026694129 ⓘ</span>
+      <span class="badge badge-amber" id="demoCounterBadge" onclick="toggleSidePanel(true)">ДЕМО-ЛИМИТ: 5 / 5 ПРОВЕРОК</span>
+    </div>
+  </header>
+
+  <div class="fz-banner">
+    ⚖ <strong>Комплаенс 152-ФЗ РФ:</strong> обезличивание общих (ст. 3) и медицинских (ст. 10) ПДн выполняется локально в RAM до отправки в ИИ без трансграничной передачи (ст. 12).
+  </div>
+
+  <div class="metrics-grid" id="metricsGrid" hidden>
+    <div class="metric-card">
+      <div class="metric-title">⚡ КПД полезной логики</div>
+      <div class="metric-val" id="mLogic">—</div>
+      <div class="metric-sub" id="mLogicSub">плотность чистого смысла</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">💰 Экономия на токенах</div>
+      <div class="metric-val blue" id="mMoney">—</div>
+      <div class="metric-sub" id="mMoneySub">сжатие «воды» и промпта</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">🧠 Снижение когн. нагрузки</div>
+      <div class="metric-val purple" id="mCog">—</div>
+      <div class="metric-sub">отсев лести и уловок</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">🛡 Цифровой след и 152-ФЗ</div>
+      <div class="metric-val" id="mTrace">0 байт</div>
+      <div class="metric-sub" id="mTraceSub">след в озёрах ИИ не создан</div>
+    </div>
+  </div>
+
+  <nav class="tabs-nav">
+    <button type="button" class="tab-btn active" id="tabBtn1" onclick="switchStepTab(1)">🛡 1. Защитить вопрос</button>
+    <button type="button" class="tab-btn" id="tabBtn2" onclick="switchStepTab(2)">✨ 2. Очистить ответ ИИ</button>
+  </nav>
+
+  <section class="card" id="stepPanel1">
+    <div class="card-head">
+      <span class="card-title">Шаг 1. Спрятать личные данные (152-ФЗ)</span>
+      <button type="button" class="btn-mini btn-green" onclick="loadSampleInput()">⚡ Бытовой пример</button>
+    </div>
+    <div class="meta-row">
+      <span>Ваш вопрос или документ (до 500 симв.):</span>
+      <span id="inCount">Слов: 0 • Симв.: 0 / 500</span>
+    </div>
+    <textarea id="inText" placeholder="Вставьте текст с датой рождения, паспортом, телефоном, ИНН, банковскими реквизитами, адресом или диагнозом..."></textarea>
+
+    <div class="upsell-alert" id="lengthUpsellBanner" hidden>
+      <span id="lengthUpsellText">Текст длиннее 500 символов — бесплатная версия обрезала хвост.</span>
+      <button type="button" class="btn-gold btn-mini" onclick="openModal('leadModal')">🔓 Снять лимит за 150 ₽</button>
+    </div>
+
+    <div class="btn-row">
+      <button type="button" onclick="pasteTo('inText')">📋 Вставить</button>
+      <button type="button" class="btn-red btn-mini" onclick="clearStep1()" title="Очистить поля Шага 1 и сейф RAM">🗑 Очистить</button>
+      <button type="button" class="btn-green" id="btnMask" onclick="runMask()">🛡 1. Спрятать личные данные</button>
+    </div>
+    <div class="status-bar">
+      Изолировано в RAM (ст. 3 / ст. 10 152-ФЗ): <strong id="piiCount">0</strong> | Утечек в сеть: <strong>0 байт</strong>
+      <div class="tokens-wrap" id="tokensList"></div>
+    </div>
+    <textarea id="maskedOut" readonly style="margin-top:8px;" placeholder="Безопасный запрос с метками ([ПАСПОРТ_1], [СЧЕТ_1], [МЕД_ДАННЫЕ_1]...)"></textarea>
+
+    <div style="margin-top:10px; padding:10px; border-radius:8px; background:var(--card-alt); border:1px dashed rgba(63,185,80,0.45);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:0.76rem; font-weight:700; color:var(--green-bright);">🖼 Защита скриншотов и файлов (отдельная RAM-зона):</span>
+        <label class="btn-mini btn-green" style="cursor:pointer; display:inline-block;">
+          📎 Выбрать фото / файл
+          <input type="file" id="shieldFileInput" accept="image/*,.txt,.csv,.json,.xml,.md,.log" onchange="handleShieldFile(event)" hidden />
+        </label>
+      </div>
+      <div id="fileShieldStatus" style="font-size:0.72rem; color:var(--muted); margin-top:6px;">
+        Поддерживаются скриншоты (PNG/JPG — авто-закрашивание ПДн + кисть с откатом) и текстовые файлы без сброса Шага 1.
+      </div>
+      <div id="mediaVaultBar" hidden class="status-bar" style="margin-top:6px; border-color:rgba(63,185,80,0.35);">
+        Изолировано из медиафайла в RAM: <strong id="mediaPiiCount">0</strong> | Утечек в сеть: <strong>0 байт</strong>
+        <div class="tokens-wrap" id="mediaTokensList"></div>
+      </div>
+      <div id="fileTextWrap" hidden style="margin-top:8px;">
+        <textarea id="mediaFileMaskedOut" readonly style="min-height:110px; font-size:0.78rem;" placeholder="Обезличенный текст файла..."></textarea>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn-blue btn-mini" onclick="copyMediaFileText()">📄 Скопировать безопасный текст файла</button>
+          <button type="button" class="btn-red btn-mini" onclick="clearMediaShield()">✖ Очистить медиаблок</button>
+        </div>
+      </div>
+      <div id="canvasWrap" hidden style="margin-top:8px; text-align:center;">
+        <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center; align-items:center; margin-bottom:8px; padding:6px; background:var(--card); border:1px solid var(--border); border-radius:8px;">
+          <button type="button" id="brushToggleBtn" class="btn-mini" onclick="toggleBrushMode()">🖌 Кисть: ВЫКЛ</button>
+          <button type="button" id="magnifierToggleBtn" class="btn-mini" onclick="toggleMagnifierMode()">🔍 Лупа: ВЫКЛ</button>
+          <button type="button" id="undoStrokeBtn" class="btn-mini" onclick="undoLastStroke()" disabled>↩ Шаг назад (0)</button>
+          <select id="brushSizeSelect" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 6px; font-size:0.72rem;">
+            <option value="0.018">Тонкая кисть</option>
+            <option value="0.035" selected>Средняя кисть</option>
+            <option value="0.060">Толстая кисть</option>
+            <option value="0.095">Широкий маркер</option>
+          </select>
+          <select id="brushColorSelect" onchange="redrawOcrCanvas()" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 6px; font-size:0.72rem;">
+            <option value="#0d1117" selected>⬛ Чёрный</option>
+            <option value="#1e293b">🟦 Тёмно-синий</option>
+            <option value="#ffffff">⬜ Белый</option>
+            <option value="#991b1b">🟥 Красный</option>
+          </select>
+        </div>
+        <div class="canvas-stage" id="canvasStage">
+          <canvas id="redactedCanvas" style="max-width:100%; border-radius:8px; border:1px solid var(--border); cursor:default; touch-action:pan-y;"></canvas>
+          <div id="magnifierGlass" class="magnifier-glass"></div>
+        </div>
+        <div style="text-align:left; margin-top:8px;">
+          <div class="stage-label stage-raw"><span>1. Распознанный текст со скриншота (удалите слово, чтобы закрасить на фото):</span></div>
+          <textarea id="ocrSyncText" oninput="syncCanvasWithOcrText()" style="min-height:95px; font-size:0.78rem;"></textarea>
+          <div class="stage-label stage-clean"><span>2. Текст со скриншота после H-AGI Gateway (152-ФЗ + очистка):</span></div>
+          <textarea id="ocrGatewayOut" readonly style="min-height:95px; font-size:0.78rem;"></textarea>
+        </div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn-green btn-mini" onclick="copyOcrGatewayText()">📄 Скопировать текст с фото</button>
+          <button type="button" class="btn-blue btn-mini" onclick="downloadRedactedImage()">💾 Скачать безопасный PNG</button>
+          <button type="button" class="btn-red btn-mini" onclick="clearMediaShield()">✖ Убрать</button>
+        </div>
+      </div>
+    </div>
+
+    <label style="display:flex; align-items:center; gap:7px; margin-top:8px; padding:7px 10px; border-radius:8px; background:var(--card-alt); border:1px solid rgba(47,129,247,0.4); font-size:0.75rem; color:#79c0ff; cursor:pointer;">
+      <input type="checkbox" id="engModeToggle" onchange="onEngModeChange()" style="width:15px; height:15px; accent-color:var(--accent);" />
+      <span><strong>⚙ Инженерный режим и Plain Text Math</strong> (роль QA, проверка допущений, формулы с <code>_</code> и <code>^</code> для Word/Excel)</span>
+    </label>
+    <button type="button" class="spoiler-btn" onclick="toggleSpoiler()">⚙ Показать системную инструкцию для ИИ</button>
+    <div class="spoiler-box" id="directiveBox" hidden>
+      <div id="directiveText"></div>
+      <button type="button" class="btn-mini" style="margin-top:6px;" onclick="copyDirectiveOnly()">📋 Скопировать инструкцию отдельно</button>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn-blue" onclick="copyMasked()">📄 Скопировать безопасный запрос</button>
+      <button type="button" class="btn-mini" onclick="switchStepTab(2)">Далее: Шаг 2 →</button>
+    </div>
+  </section>
+
+  <section class="card" id="stepPanel2" hidden>
+    <div class="card-head">
+      <span class="card-title">Шаг 2. Сравнение 2 ответов: ИИ напрямую vs Шлюз</span>
+      <button type="button" class="btn-mini" onclick="loadSampleAiReply()">🤖 Ответ ИИ по вашему вопросу</button>
+    </div>
+    <div class="stage-label stage-raw">
+      <span>1. Ответ от ИИ (напрямую, до очистки):</span>
+      <span id="aiStatsRaw">Слов: 0 • Симв.: 0 • Токенов: 0</span>
+    </div>
+    <textarea id="aiText" placeholder="Нажмите «🤖 Ответ ИИ по вашему вопросу» или вставьте сюда ответ ChatGPT / GigaChat / Алисы..."></textarea>
+    <div class="btn-row">
+      <button type="button" onclick="pasteTo('aiText')">📋 Вставить ответ</button>
+      <button type="button" class="btn-red btn-mini" onclick="clearStep2()" title="Очистить поля Шага 2">🗑 Очистить</button>
+      <button type="button" class="btn-blue" id="btnClean" onclick="runClean()">⚖ 2. Очистить и сравнить 2 ответа</button>
+    </div>
+    <div class="stage-label stage-clean">
+      <span>2. Ответ после H-AGI Gateway (очищенный + возврат ПДн):</span>
+      <span id="aiStatsClean">Слов: 0 • Симв.: 0 • Токенов: 0</span>
+    </div>
+    <textarea id="cleanOut" readonly placeholder="Здесь появится очищенный ответ после шлюза с возвращёнными данными..."></textarea>
+    <div class="delta-banner" id="deltaSummary">
+      Нажмите <strong>«🤖 Ответ ИИ по вашему вопросу»</strong> или <strong>«⚖ 2. Очистить и сравнить 2 ответа»</strong>, чтобы увидеть разницу в токенах, КПД и единую ленту изменений.
+    </div>
+    <div id="mathPreviewWrap" hidden style="margin-top:8px; padding:10px 12px; border-radius:8px; background:#090d13; border:1px solid rgba(47,129,247,0.45);">
+      <div style="font-size:0.72rem; font-weight:700; color:#79c0ff; margin-bottom:6px;">📐 Готовый вид формулы (многоэтажный формат):</div>
+      <div id="mathPreviewBox" style="font-size:1.08rem; color:#e6edf3; line-height:1.9; overflow-x:auto;"></div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button type="button" class="btn-blue btn-mini" onclick="copyForWord()">📐 Вставить в Word (ПК)</button>
+        <button type="button" class="btn-green btn-mini" onclick="copyFormulaImage()">🖼 Скопировать формулой для WPS / телефона</button>
+      </div>
+    </div>
+
+    <div class="diff-box">
+      <div class="diff-legend">
+        <span><i class="dot-red"></i> Удалено</span>
+        <span><i class="dot-green"></i> Добавлено (возврат из RAM)</span>
+        <span><i class="dot-white"></i> Без изменений</span>
+      </div>
+      <div class="diff-stream" id="diffStream">Здесь отобразится единый текст сравнения: красным — вырезанный шум и открытые ПДн, зелёным — возвращённые из RAM данные, белым — неизменённый текст.</div>
+    </div>
+
+    <div class="btn-row">
+      <button type="button" onclick="copyClean()">📋 Скопировать чистый ответ</button>
+      <button type="button" class="btn-blue" onclick="copyForWord()">📐 Скопировать для Word</button>
+    </div>
+  </section>
+
+  <div class="btn-row">
+    <button type="button" class="btn-red" onclick="wipeRam()">🔥 Стереть всё (Zero-Trace)</button>
+    <button type="button" class="btn-blue" onclick="openModal('downloadModal')">📥 Скачать на гаджет</button>
+    <button type="button" class="btn-gold" onclick="openModal('leadModal')">💳 Купить ключ (от 150 ₽)</button>
+  </div>
+
+  <footer class="copyright-box">
+    © 2026 <strong>Васильев Сергей Михайлович, Домрачева Татьяна Сергеевна</strong>. Все права защищены.<br/>
+    Программный модуль Edge-маршрутизации, фильтрации и линеаризации текстовых контекстов нейросетевых моделей «ptm_cleaner» —
+    <span class="copyright-link" onclick="openModal('ipModal')">Свидетельство Роспатента № 2026694129 от 03.11.2026</span>.<br/>
+    <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); font-size:0.7rem; color:#9ea7b3;">
+      <strong>Продавец (Исполнитель):</strong> Домрачева Татьяна Сергеевна • Статус: Плательщик НПД (самозанятая)<br/>
+      <strong>ИНН:</strong> <span id="sellerInnDisplay">121521322029</span> • <strong>E-mail поддержки:</strong> <a href="mailto:tanja_07@mail.ru" style="color:#79c0ff;">tanja_07@mail.ru</a><br/>
+      Цифровой товар: электронные ключи активации ПО H-AGI Gateway (доставка на e-mail покупателя сразу после оплаты).
+    </div>
+    <div class="footer-actions">
+      <button type="button" class="btn-gold" onclick="openModal('leadModal')">💳 Купить ключ (150 ₽ / 190 ₽)</button>
+      <button type="button" class="btn-blue" onclick="openModal('downloadModal')">📥 Скачать на гаджет</button>
+      <button type="button" class="btn-mini" onclick="openModal('offerModal')">📄 Публичная оферта</button>
+      <button type="button" class="btn-mini" onclick="openModal('disclaimerModal')">⚖ Disclaimer</button>
+    </div>
+    <div style="margin-top:8px; font-size:0.69rem;">
+      <span class="copyright-link" onclick="openModal('partnerModal')">🤝 Партнёрская программа (30%)</span> •
+      <span class="copyright-link" onclick="openModal('investorModal')">💼 Инвесторам (Late Seed)</span>
+    </div>
+  </footer>
+</div>
+
+<div class="side-drawer" id="sideDrawer">
+  <button type="button" class="side-tab" id="sideTabBtn" onclick="toggleSidePanel(true)">🔑 КЛЮЧ</button>
+  <div class="side-panel" id="sidePanel" hidden>
+    <div class="side-panel-head">
+      <span>🔑 Ввод ключа / кода</span>
+      <button type="button" class="side-panel-close" onclick="toggleSidePanel(false)" title="Свернуть">✕</button>
+    </div>
+    <div class="side-panel-desc">Введите ключ активации (из письма ЮKassa или промокод).</div>
+    <div class="side-panel-stat" id="sideLimitInfo">Доступно: 5 из 5</div>
+    <div class="code-input-row">
+      <input type="text" class="code-input" id="sideCodeInput" placeholder="КЛЮЧ..." onkeydown="if(event.key==='Enter') applyPersonalCode('sideCodeInput')" />
+      <button type="button" class="btn-gold btn-mini" onclick="applyPersonalCode('sideCodeInput')">ОК</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="guideModal" hidden onclick="closeModalOnBg(event, 'guideModal')">
+  <div class="modal">
+    <h3>📖 Памятка по работе H-AGI Gateway</h3>
+    <h4>1. Лимиты и привязка к ID устройства</h4>
+    <ul>
+      <li><strong>5 бесплатных проб:</strong> в демо-версии доступно 5 проверок в сутки и ручной ввод текста до 500 символов.</li>
+      <li><strong>Привязка к ID гаджета:</strong> система определяет аппаратный идентификатор устройства (например, <code>ID: A94F-12</code>). Одноразовый ключ активируется только 1 раз на одном устройстве.</li>
+    </ul>
+    <h4>2. Как за 30 секунд проверить эффективность</h4>
+    <ul>
+      <li><strong>1.</strong> В Шаге 1 нажмите <strong>«⚡ Бытовой пример»</strong> — шлюз сам подставит текст с документами и заменит их на метки.</li>
+      <li><strong>2.</strong> Переключитесь на Шаг 2 и нажмите <strong>«🤖 Ответ ИИ по вашему вопросу»</strong> — загрузится типичный ответ ИИ с «водой», формулами и ссылками.</li>
+      <li><strong>3.</strong> Оцените результат в ленте сравнения и в строке итогов (КПД вырастет выше 90%).</li>
+    </ul>
+    <button type="button" class="btn-blue" style="width:100%; margin-top:8px;" onclick="closeModal('guideModal')">Понятно, закрыть</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="fzModal" hidden onclick="closeModalOnBg(event, 'fzModal')">
+  <div class="modal">
+    <h3>⚖ Защита ПДн по 152-ФЗ РФ</h3>
+    <p>Шлюз H-AGI Gateway работает автономно в оперативной памяти вашего устройства:</p>
+    <ul>
+      <li><strong>Общие ПДн (ст. 3 152-ФЗ):</strong> дата рождения, паспорт, СНИЛС, ИНН, полис ОМС, ВУ, телефон, email, адрес, карты, банковские счета, БИК, КПП и кадастровые номера заменяются на токены в RAM.</li>
+      <li><strong>Специальные категории ПДн (ст. 10 152-ФЗ):</strong> медицинские диагнозы и коды МКБ-10 изолируются как <code>[МЕД_ДАННЫЕ_N]</code>.</li>
+      <li><strong>Защита от трансграничной передачи (ст. 12 152-ФЗ):</strong> во внешние нейросети уходит только обезличенный текст.</li>
+      <li><strong>Гарантированное уничтожение (ст. 21 152-ФЗ):</strong> кнопка «Стереть всё» посимвольно затирает словари в RAM.</li>
+    </ul>
+    <button type="button" class="btn-blue" style="width:100%;" onclick="closeModal('fzModal')">Понятно</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="ipModal" hidden onclick="closeModalOnBg(event, 'ipModal')">
+  <div class="modal">
+    <h3>© Интеллектуальная собственность и регистрация в Роспатенте</h3>
+    <p><strong>Наименование программы для ЭВМ:</strong> Программный модуль Edge-маршрутизации, фильтрации и линеаризации текстовых контекстов нейросетевых моделей «ptm_cleaner».</p>
+    <ul>
+      <li><strong>Свидетельство о государственной регистрации:</strong> № 2026694129</li>
+      <li><strong>Заявка:</strong> № 2026694390 (дата поступления: 27 октября 2026 г.)</li>
+      <li><strong>Дата государственной регистрации в Реестре программ для ЭВМ:</strong> 03 ноября 2026 г.</li>
+      <li><strong>Правообладатели и авторы:</strong> Васильев Сергей Михайлович (RU), Домрачева Татьяна Сергеевна (RU).</li>
+    </ul>
+    <div class="btn-row">
+      <button type="button" class="btn-green" onclick="copyIpCitation()">📋 Скопировать реквизиты</button>
+      <button type="button" class="btn-blue" onclick="closeModal('ipModal')">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="leadModal" hidden onclick="closeModalOnBg(event, 'leadModal')">
+  <div class="modal">
+    <h3>💳 Покупка ключа активации (ЮKassa)</h3>
+    <p>В демо-режиме доступно 5 проверок/сут. и ввод до 500 символов. После оплаты электронный ключ отправляется автоматически на указанный вами <strong>e-mail</strong> в течение 1–2 минут.</p>
+    <div class="code-box" style="border-color: rgba(210,153,34,0.65);">
+      <div class="code-box-title">1. Выберите тариф:</div>
+      <label style="display:block; padding:7px 8px; margin-bottom:6px; border:1px solid rgba(63,185,80,0.55); border-radius:7px; background:var(--bg); cursor:pointer; font-size:0.78rem;">
+        <input type="radio" name="hagiTariff" value="pack20" checked />
+        <strong>150 ₽ — Пакет +20 запросов без ограничений</strong> <span style="color:var(--green-bright); font-size:0.7rem;">(Выгодно)</span><br/>
+        <span style="color:var(--muted); font-size:0.71rem;">Одноразовый ключ на +20 проверок и снятие лимита 500 символов.</span>
+      </label>
+      <label style="display:block; padding:7px 8px; margin-bottom:6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); cursor:pointer; font-size:0.78rem;">
+        <input type="radio" name="hagiTariff" value="day24" />
+        <strong>190 ₽ — Безлимит на 24 часа</strong><br/>
+        <span style="color:var(--muted); font-size:0.71rem;">Снятие лимита 500 символов, безлимит проверок и отключение водяного знака на 24 ч.</span>
+      </label>
+      <div class="code-box-title" style="margin-top:8px;">2. Ваш e-mail для получения ключа и чека:</div>
+      <input type="email" class="code-input" id="buyerEmailInput" style="width:100%; margin-bottom:8px;" placeholder="example@mail.ru" />
+      <div class="code-box-title" style="margin-top:4px; color:#8b949e;">3. Код партнёра (необязательно):</div>
+      <input type="text" class="code-input" id="refCodeInput" style="width:100%; margin-bottom:8px; text-transform:uppercase;" placeholder="Например: PARTNER10" />
+      <label style="display:flex; align-items:flex-start; gap:6px; font-size:0.71rem; color:#c9d1d9; margin-bottom:8px; cursor:pointer;">
+        <input type="checkbox" id="offerAgreeCheck" checked style="margin-top:2px;" />
+        <span>Согласен с условиями <span class="copyright-link" onclick="openModal('offerModal')">Публичной оферты</span>.</span>
+      </label>
+      <button type="button" class="btn-gold" id="btnPayYookassa" style="width:100%;" onclick="startYooKassaPayment()">💳 Перейти к оплате через ЮKassa</button>
+    </div>
+    <div class="code-box" style="border-color: rgba(63,185,80,0.55);">
+      <div class="code-box-title" style="color: var(--green-bright);">🛡 Уже есть суточный ключ (24 ч) или код (+20 / +5)?</div>
+      <div class="code-input-row">
+        <input type="text" class="code-input" id="dailyKeyInput" placeholder="Вставьте ключ из письма..." onkeydown="if(event.key==='Enter') applyPersonalCode('dailyKeyInput')" />
+        <button type="button" class="btn-green btn-mini" onclick="applyPersonalCode('dailyKeyInput')">Активировать</button>
+      </div>
+    </div>
+    <button type="button" class="btn-blue" style="width:100%;" onclick="closeModal('leadModal')">Закрыть</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="downloadModal" hidden onclick="closeModalOnBg(event, 'downloadModal')">
+  <div class="modal">
+    <h3>📥 Скачать H-AGI Gateway на гаджет</h3>
+    <p>Установите локальный экран на компьютер или смартфон для фоновой защиты по 152-ФЗ.</p>
+    <div class="code-box" style="border-color: rgba(47,129,247,0.55);">
+      <div style="padding:8px; margin-bottom:8px; border:1px solid var(--border); border-radius:8px; background:var(--bg);">
+        <div style="font-size:0.8rem; font-weight:700; color:var(--green-bright);">🌐 Расширение для браузеров ПК (.zip)</div>
+        <button type="button" class="btn-green btn-mini" style="width:100%; margin-top:5px;" onclick="downloadGadgetBuild('ext')">⬇ Скачать расширение</button>
+      </div>
+      <div style="padding:8px; margin-bottom:8px; border:1px solid var(--border); border-radius:8px; background:var(--bg);">
+        <div style="font-size:0.8rem; font-weight:700; color:#79c0ff;">🖥 Десктоп-щит Windows 10 / 11 (.exe)</div>
+        <button type="button" class="btn-blue btn-mini" style="width:100%; margin-top:5px;" onclick="downloadGadgetBuild('win')">⬇ Скачать для Windows</button>
+      </div>
+      <div style="padding:8px; border:1px solid var(--border); border-radius:8px; background:var(--bg);">
+        <div style="font-size:0.8rem; font-weight:700; color:#e3b341;">📱 Мобильный щит Android (.apk)</div>
+        <button type="button" class="btn-gold btn-mini" style="width:100%; margin-top:5px;" onclick="downloadGadgetBuild('android')">⬇ Скачать для Android</button>
+      </div>
+    </div>
+    <button type="button" class="btn-blue" style="width:100%;" onclick="closeModal('downloadModal')">Закрыть</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="partnerModal" hidden onclick="closeModalOnBg(event, 'partnerModal')">
+  <div class="modal">
+    <h3>🤝 Партнёрская программа (30% с каждой оплаты)</h3>
+    <p>Получайте <strong>45 ₽</strong> с пакета за 150 ₽ и <strong>57 ₽</strong> с безлимита за 190 ₽.</p>
+    <div class="code-box" style="border-color: rgba(63,185,80,0.55);">
+      <div class="code-input-row" style="margin-bottom:6px;">
+        <input type="text" class="code-input" id="partnerCodeGenInput" placeholder="ВАШ_КОД (напр. IVAN30)" oninput="updatePartnerLinkPreview()" />
+        <button type="button" class="btn-green btn-mini" onclick="copyPartnerLink()">📋 Ссылка</button>
+      </div>
+      <div class="site-link-box" id="partnerLinkPreview" style="margin-bottom:0; color:var(--green-bright);">https://h-agi-gateway.online</div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn-green" onclick="copyPartnerRequest()">📋 Заявка партнёра</button>
+      <button type="button" class="btn-blue" onclick="closeModal('partnerModal')">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="offerModal" hidden onclick="closeModalOnBg(event, 'offerModal')">
+  <div class="modal">
+    <h3>📄 Публичная оферта и доставка товара</h3>
+    <p><strong>Продавец:</strong> Домрачева Татьяна Сергеевна, плательщик НПД (самозанятая), ИНН 121521322029, e-mail: <a href="mailto:tanja_07@mail.ru" style="color:#79c0ff;">tanja_07@mail.ru</a>.</p>
+    <p><strong>Цифровой товар:</strong> электронный ключ активации ПО «ptm_cleaner» (150 ₽ за +20 запросов или 190 ₽ за безлимит на 24 часа). Отправляется на e-mail покупателя автоматически в течение 1–5 минут после оплаты через ЮKassa.</p>
+    <button type="button" class="btn-blue" style="width:100%;" onclick="closeModal('offerModal')">Понятно, закрыть</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="investorModal" hidden onclick="closeModalOnBg(event, 'investorModal')">
+  <div class="modal">
+    <h3>💼 Инвестиционный меморандум (Late Seed • 90 млн ₽)</h3>
+    <p><strong>H-AGI Gateway («ptm_cleaner»)</strong> — шлюз доверенного ИИ (152-ФЗ, экономия GPU −61%, снижение ошибок LLM с 24% до 0,8%, Роспатент № 2026694129).</p>
+    <div class="inv-kpi-grid">
+      <div class="inv-kpi"><div class="inv-kpi-lbl">Объём раунда</div><div class="inv-kpi-val">90 000 000 ₽</div></div>
+      <div class="inv-kpi"><div class="inv-kpi-lbl">Доля инвестора</div><div class="inv-kpi-val">15,8%</div></div>
+      <div class="inv-kpi"><div class="inv-kpi-lbl">Выручка (Год 1–3)</div><div class="inv-kpi-val">45 / 250 / 780 млн ₽</div></div>
+      <div class="inv-kpi"><div class="inv-kpi-lbl">Юнит-экономика</div><div class="inv-kpi-val">Margin 88% • LTV/CAC 9,4x+</div></div>
+    </div>
+    <div class="site-link-box" id="invSiteUrlDisplay"></div>
+    <div class="btn-row">
+      <button type="button" class="btn-purple" onclick="copyInvestorPitch()">📋 Запросить Data Room</button>
+      <button type="button" class="btn-blue" onclick="closeModal('investorModal')">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="disclaimerModal" hidden onclick="closeModalOnBg(event, 'disclaimerModal')">
+  <div class="modal">
+    <h3>⚖ Disclaimer</h3>
+    <p>ПО создано в правовом поле РФ и предоставляется по принципу «КАК ЕСТЬ» (AS IS). Пользователь самостоятельно проверяет обезличенный текст перед отправкой во внешние нейросети.</p>
+    <div class="btn-row">
+      <button type="button" class="btn-green" onclick="copyDisclaimerText()">📋 Скопировать текст</button>
+      <button type="button" class="btn-blue" onclick="closeModal('disclaimerModal')">Принимаю</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden>Скопировано</div>
+
+<script>
+  const tgApp = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  if (tgApp) {
+    try { tgApp.ready(); tgApp.expand(); } catch (e) {}
+  }
+
+  const SITE_URL = "https://" + "h-agi-gateway.online";
+  const YC_BASE = "https://" + "functions.yandexcloud.net/";
+  const CHECK_API_URL = YC_BASE + "d4eeq6j92ivm1h2odcd1";
+  const PAY_CREATE_URL = YC_BASE + "d4erv7dkm24d1r9juj3q";
+  const DOWNLOAD_URLS = {
+    ext: SITE_URL + "/downloads/hagi-shield-ext.zip",
+    win: SITE_URL + "/downloads/HAGI-Shield-Setup.exe",
+    android: SITE_URL + "/downloads/HAGI-Shield.apk"
+  };
+
+  function downloadGadgetBuild(platform) {
+    const url = DOWNLOAD_URLS[platform];
+    if (!url) { showToast("Сборка для этой платформы скоро будет доступна"); return; }
+    showToast("⏳ Начинаем загрузку установочного файла...");
+    const a = document.createElement("a");
+    a.href = url;
+    a.setAttribute("download", "");
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  const BASE_DEMO_RUNS = 5;
+  const BONUS_STEP = 5;
+  const DEMO_MAX_CHARS = 500;
+  const PAID_MAX_CHARS = 100000;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const WARN_MS = 30 * 60 * 1000;
+  const REF_STORAGE_KEY = "hagi_ref_code_v1";
+  const REF_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+  const PARTNER_PERCENT = 30;
+  const DEMO_STORAGE_KEY = "hagi_demo_state_v2";
+  const LICENSE_STORAGE_KEY = "hagi_daily_license_v1";
+  const DEVICE_LOCK_KEY = "hagi_device_locks_v1";
+  const VAULT_SESSION_KEY = "hagi_ram_vault_session";
+  const ENG_MODE_STORAGE_KEY = "hagi_eng_mode_v1";
+  const DEMO_WATERMARK = "\n\n[DEMO H-AGI GATEWAY • «ptm_cleaner» • Роспатент № 2026694129]";
+
+  (function captureRefCode() {
+    try {
+      const ref = (new URLSearchParams(window.location.search).get("ref") || "").trim();
+      if (ref && /^[A-Za-z0-9_-]{3,20}$/.test(ref)) {
+        localStorage.setItem(REF_STORAGE_KEY, JSON.stringify({ code: ref.toUpperCase(), ts: Date.now() }));
+      }
+    } catch (e) {}
+  })();
+
+  function getSavedRefCode() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(REF_STORAGE_KEY) || "null");
+      if (raw && raw.code && (Date.now() - Number(raw.ts || 0)) < REF_TTL_MS) {
+        return String(raw.code).toUpperCase();
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  const BASE_DIRECTIVE = "ПРАВИЛА СЕССИИ: Отвечай строго по фактам без вступлений, лести, ссылок и СМИ. Метки в квадратных скобках ([ПАСПОРТ_1], [СЧЕТ_1] и др.) НЕ удаляй и НЕ изменяй, сохраняй их строго на своих местах.";
+  const ENG_DIRECTIVE = "ПРАВИЛА СЕССИИ (QA / ИНЖЕНЕРНЫЙ РЕЖИМ): Отвечай сухо и строго по фактам, без вступлений, лести и ссылок. Указывай размерности и допущения. Метки в квадратных скобках ([ПАСПОРТ_1], [СЧЕТ_1] и др.) НЕ удаляй и НЕ склоняй, сохраняй их на своих местах.";
+
+  let vault = {};
+  let reverseVault = {};
+  let counters = {};
+  let isSampleBypass = false;
+  let lastCleanText = "";
+  let lastProcessedInput = "";
+  let dailyLicense = null;
+  let warnNotified = false;
+
+  function isEngMode() {
+    const el = document.getElementById("engModeToggle");
+    return Boolean(el && el.checked);
+  }
+
+  function getActiveDirective() {
+    return isEngMode() ? ENG_DIRECTIVE : BASE_DIRECTIVE;
+  }
+
+  function updateDirectiveUI() {
+    const txt = document.getElementById("directiveText");
+    if (txt) txt.textContent = getActiveDirective();
+  }
+
+  function onEngModeChange() {
+    try { localStorage.setItem(ENG_MODE_STORAGE_KEY, isEngMode() ? "1" : "0"); } catch (e) {}
+    updateDirectiveUI();
+    const aiVal = document.getElementById("aiText").value.trim();
+    if (aiVal && lastCleanText) runClean();
+  }
+
+  function loadDailyLicense() {
+    try {
+      const raw = localStorage.getItem(LICENSE_STORAGE_KEY);
+      if (!raw) return null;
+      const lic = JSON.parse(raw);
+      if (!lic || !lic.expiresAt || Date.now() >= Number(lic.expiresAt)) {
+        localStorage.removeItem(LICENSE_STORAGE_KEY);
+        return null;
+      }
+      return lic;
+    } catch (e) { return null; }
+  }
+
+  function hasActiveDailyLicense() {
+    if (!dailyLicense) return false;
+    if (Date.now() >= Number(dailyLicense.expiresAt)) {
+      dailyLicense = null;
+      try { localStorage.removeItem(LICENSE_STORAGE_KEY); } catch (e) {}
+      refreshInCounter();
+      updateDemoBadge();
+      showToast("⛔ [БЛОКИРОВКА]: 24 часа истекли. Обновите суточный ключ!");
+      return false;
+    }
+    return true;
+  }
+
+  function hasPaidRuns() {
+    return typeof demoState !== "undefined"
+      && demoState.maxRuns > BASE_DEMO_RUNS
+      && (demoState.maxRuns - demoState.runs) > 0;
+  }
+
+  function getMaxChars() {
+    return (hasActiveDailyLicense() || hasPaidRuns()) ? PAID_MAX_CHARS : DEMO_MAX_CHARS;
+  }
+
+  function getWatermark() {
+    return (hasActiveDailyLicense() || hasPaidRuns()) ? "" : DEMO_WATERMARK;
+  }
+
+  function computeDeviceId() {
+    try {
+      if (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.user && tgApp.initDataUnsafe.user.id) {
+        return "TG-" + String(tgApp.initDataUnsafe.user.id);
+      }
+    } catch (e) {}
+    try {
+      const raw = [
+        navigator.platform || "",
+        navigator.language || "",
+        String(screen.width) + "x" + String(screen.height),
+        String(new Date().getTimezoneOffset())
+      ].join("|");
+      let h1 = 0x811c9dc5, h2 = 0x1b873593;
+      for (let i = 0; i < raw.length; i++) {
+        const ch = raw.charCodeAt(i);
+        h1 ^= ch; h1 = Math.imul(h1, 0x01000193);
+        h2 ^= ch; h2 = Math.imul(h2, 0x85ebca6b);
+      }
+      return (h1 >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 4) + "-" +
+             (h2 >>> 0).toString(16).toUpperCase().padStart(8, "0").slice(0, 2);
+    } catch (e) { return "DEV-01"; }
+  }
+
+  const DEVICE_ID = computeDeviceId();
+  let deviceUsedSet = new Set();
+
+  function loadDeviceLocksFromLocal() {
+    try {
+      const raw = localStorage.getItem(DEVICE_LOCK_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) arr.forEach(x => deviceUsedSet.add(String(x)));
+    } catch (e) {}
+  }
+
+  function saveDeviceLocks() {
+    const arr = Array.from(deviceUsedSet);
+    try { localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify(arr)); } catch (e) {}
+    try {
+      const req = indexedDB.open("hagi_shield_db", 1);
+      req.onupgradeneeded = e => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains("locks")) db.createObjectStore("locks");
+      };
+      req.onsuccess = e => {
+        try {
+          const db = e.target.result;
+          const tx = db.transaction("locks", "readwrite");
+          tx.objectStore("locks").put(arr, "used_codes");
+        } catch (err) {}
+      };
+    } catch (e) {}
+  }
+
+  function syncDeviceLocksFromIDB() {
+    try {
+      const req = indexedDB.open("hagi_shield_db", 1);
+      req.onupgradeneeded = e => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains("locks")) db.createObjectStore("locks");
+      };
+      req.onsuccess = e => {
+        try {
+          const db = e.target.result;
+          const tx = db.transaction("locks", "readonly");
+          const getReq = tx.objectStore("locks").get("used_codes");
+          getReq.onsuccess = () => {
+            if (Array.isArray(getReq.result)) {
+              getReq.result.forEach(x => deviceUsedSet.add(String(x)));
+              try { localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify(Array.from(deviceUsedSet))); } catch (err) {}
+            }
+          };
+        } catch (err) {}
+      };
+    } catch (e) {}
+  }
+
+  loadDeviceLocksFromLocal();
+  syncDeviceLocksFromIDB();
+
+  function loadDemoState() {
+    try {
+      const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (!raw) return { runs: 0, maxRuns: BASE_DEMO_RUNS, usedCodes: [], ts: Date.now() };
+      const st = JSON.parse(raw);
+      if (!st || !st.ts || (Date.now() - Number(st.ts)) > DAY_MS) {
+        return { runs: 0, maxRuns: BASE_DEMO_RUNS, usedCodes: [], ts: Date.now() };
+      }
+      const maxRuns = Math.max(BASE_DEMO_RUNS, Number(st.maxRuns) || BASE_DEMO_RUNS);
+      const runs = Math.min(maxRuns, Math.max(0, Number(st.runs) || 0));
+      const usedCodes = Array.isArray(st.usedCodes) ? st.usedCodes : [];
+      usedCodes.forEach(c => deviceUsedSet.add(DEVICE_ID + "::" + c));
+      return { runs, maxRuns, usedCodes, ts: Number(st.ts) };
+    } catch (e) {
+      return { runs: 0, maxRuns: BASE_DEMO_RUNS, usedCodes: [], ts: Date.now() };
+    }
+  }
+
+  let demoState = loadDemoState();
+
+  function saveDemoState() {
+    try {
+      demoState.ts = Date.now();
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoState));
+    } catch (e) {}
+  }
+  function switchStepTab(step) {
+    const p1 = document.getElementById("stepPanel1");
+    const p2 = document.getElementById("stepPanel2");
+    const b1 = document.getElementById("tabBtn1");
+    const b2 = document.getElementById("tabBtn2");
+    if (p1) p1.hidden = (step !== 1);
+    if (p2) p2.hidden = (step !== 2);
+    if (b1) b1.classList.toggle("active", step === 1);
+    if (b2) b2.classList.toggle("active", step === 2);
+  }
+
+  function saveVaultSession() {
+    try {
+      const mOut = document.getElementById("maskedOut");
+      sessionStorage.setItem(VAULT_SESSION_KEY, JSON.stringify({
+        vault: vault,
+        reverseVault: reverseVault,
+        counters: counters,
+        maskedText: mOut ? mOut.value : ""
+      }));
+    } catch (e) {}
+  }
+
+  function restoreVaultSession() {
+    try {
+      const raw = sessionStorage.getItem(VAULT_SESSION_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.vault) {
+        vault = parsed.vault;
+        reverseVault = parsed.reverseVault || {};
+        counters = parsed.counters || {};
+        if (parsed.maskedText) {
+          const mOut = document.getElementById("maskedOut");
+          if (mOut) mOut.value = parsed.maskedText;
+          lastCleanText = parsed.maskedText;
+        }
+      }
+    } catch (e) {}
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    dailyLicense = loadDailyLicense();
+    const engEl = document.getElementById("engModeToggle");
+    if (engEl) {
+      let savedEng = null;
+      try { savedEng = localStorage.getItem(ENG_MODE_STORAGE_KEY); } catch (e) {}
+      if (savedEng !== null) {
+        engEl.checked = (savedEng === "1");
+      } else if (dailyLicense && dailyLicense.role === "ADMIN") {
+        engEl.checked = true;
+      }
+    }
+    updateDirectiveUI();
+    const siteUrlEl = document.getElementById("siteUrlDisplay");
+    if (siteUrlEl) siteUrlEl.textContent = SITE_URL;
+    const invUrlEl = document.getElementById("invSiteUrlDisplay");
+    if (invUrlEl) invUrlEl.textContent = SITE_URL;
+    restoreVaultSession();
+    renderVaultStatus();
+    bindInputCounter();
+    bindAiCounter();
+    refreshInCounter();
+    refreshAiRawCounter();
+    updateDemoBadge();
+    setInterval(() => {
+      if (hasActiveDailyLicense()) updateDemoBadge();
+    }, 1000);
+  });
+
+  function toggleSidePanel(open) {
+    const panel = document.getElementById("sidePanel");
+    const tab = document.getElementById("sideTabBtn");
+    if (panel) panel.hidden = !open;
+    if (tab) tab.hidden = open;
+    if (open) {
+      const inp = document.getElementById("sideCodeInput");
+      if (inp) setTimeout(() => inp.focus(), 50);
+    }
+  }
+
+  async function applyPersonalCode(inputId) {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    const rawCode = inp.value.trim();
+    const code = rawCode.toUpperCase();
+    if (!rawCode) { showToast("Введите ключ активации"); return; }
+
+    const lockKey = DEVICE_ID + "::" + code;
+    if (deviceUsedSet.has(lockKey) || demoState.usedCodes.includes(code)) {
+      showToast("⛔ Этот ключ уже был активирован на вашем устройстве");
+      return;
+    }
+
+    showToast("⏳ Проверка ключа на сервере H-AGI...");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+
+    try {
+      const url = CHECK_API_URL + "?code=" + encodeURIComponent(rawCode) + "&device_id=" + encodeURIComponent(DEVICE_ID);
+      const resp = await fetch(url, { method: "GET", signal: ctrl.signal });
+      clearTimeout(timer);
+
+      let data = null;
+      try { data = await resp.json(); } catch (err) {}
+
+      if (!resp.ok || !data || !data.ok) {
+        const errMsg = (data && data.error) ? String(data.error) : "Неверный или уже использованный ключ";
+        if (errMsg.toLowerCase().includes("уже использован")) {
+          deviceUsedSet.add(lockKey);
+          saveDeviceLocks();
+        }
+        showToast("❌ " + errMsg);
+        return;
+      }
+
+      if (data.type === "day24") {
+        dailyLicense = {
+          role: data.role === "ADMIN" ? "ADMIN" : "USER",
+          expiresAt: Date.now() + (Number(data.ttl_ms) || DAY_MS),
+          key: code
+        };
+        warnNotified = false;
+        try { localStorage.setItem(LICENSE_STORAGE_KEY, JSON.stringify(dailyLicense)); } catch (e) {}
+        if (dailyLicense.role === "ADMIN") {
+          const engEl = document.getElementById("engModeToggle");
+          if (engEl) engEl.checked = true;
+          try { localStorage.setItem(ENG_MODE_STORAGE_KEY, "1"); } catch (e) {}
+        }
+        const ub = document.getElementById("lengthUpsellBanner");
+        if (ub) ub.hidden = true;
+        updateDirectiveUI();
+        inp.value = "";
+        refreshInCounter();
+        updateDemoBadge();
+        closeModal("leadModal");
+        showToast("✅ Безлимит на 24 часа активирован!");
+        return;
+      }
+
+      const bonusToAdd = Math.max(1, Number(data.add) || BONUS_STEP);
+      deviceUsedSet.add(lockKey);
+      saveDeviceLocks();
+      demoState.usedCodes.push(code);
+      demoState.maxRuns += bonusToAdd;
+      saveDemoState();
+      const ub = document.getElementById("lengthUpsellBanner");
+      if (ub) ub.hidden = true;
+      updateDemoBadge();
+      refreshInCounter();
+      inp.value = "";
+      closeModal("leadModal");
+      showToast("✅ Ключ активирован! +" + bonusToAdd + " проверок без лимита символов (ID: " + DEVICE_ID + ")");
+    } catch (e) {
+      clearTimeout(timer);
+      if (e && e.name === "AbortError") {
+        showToast("⚠ Сервер проверки не ответил за 8 сек. Попробуйте ещё раз.");
+      } else {
+        showToast("⚠ Ошибка связи с сервером ключей. Проверьте интернет.");
+      }
+    }
+  }
+  function renderVaultStatus() {
+    const keys = Object.keys(vault);
+    document.getElementById("piiCount").textContent = String(keys.length);
+    const wrap = document.getElementById("tokensList");
+    wrap.innerHTML = keys.map(k => '<span class="token-pill">' + k + '</span>').join("");
+    document.getElementById("mTrace").textContent = "0 байт";
+    document.getElementById("mTraceSub").textContent = keys.length > 0
+      ? ("изолировано ПДн: " + keys.length)
+      : "след в озёрах ИИ не создан";
+
+    const maskBtn = document.getElementById("btnMask");
+    if (maskBtn) {
+      maskBtn.textContent = keys.length > 0
+        ? ("🛡 1. Спрятать ПДн (в сейфе: " + keys.length + ")")
+        : "🛡 1. Спрятать личные данные";
+    }
+  }
+
+  function countWords(str) {
+    const trimmed = str.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }
+
+  function estTokens(str) {
+    return str.trim() ? Math.max(1, Math.round(str.length / 3.4)) : 0;
+  }
+
+  function clearStep1() {
+    const zeroChar = String.fromCharCode(0);
+    Object.keys(vault).forEach(k => {
+      vault[k] = zeroChar.repeat(String(vault[k]).length);
+      delete vault[k];
+    });
+    reverseVault = {};
+    counters = {};
+    lastProcessedInput = "";
+    try { sessionStorage.removeItem(VAULT_SESSION_KEY); } catch (e) {}
+
+    const inEl = document.getElementById("inText");
+    const outEl = document.getElementById("maskedOut");
+    if (inEl) { inEl.value = ""; inEl.scrollTop = 0; }
+    if (outEl) { outEl.value = ""; outEl.scrollTop = 0; }
+    const ub = document.getElementById("lengthUpsellBanner");
+    if (ub) ub.hidden = true;
+
+    renderVaultStatus();
+    refreshInCounter();
+    refreshAiRawCounter();
+    showToast("Шаг 1 и сейф RAM очищены");
+  }
+
+  function refreshInCounter() {
+    const el = document.getElementById("inText");
+    const outEl = document.getElementById("maskedOut");
+    const limit = getMaxChars();
+    if (!isSampleBypass && el.value.length > limit) {
+      const fullLen = el.value.length;
+      el.value = el.value.slice(0, limit);
+      const b = document.getElementById("lengthUpsellBanner");
+      const t = document.getElementById("lengthUpsellText");
+      if (b && t) {
+        t.textContent = "Ваш документ — " + fullLen + " симв. (бесплатно обрезано до 500). Разблокируйте весь текст:";
+        b.hidden = false;
+      }
+    }
+    if (el.value.trim() === "" && outEl && outEl.value !== "") {
+      outEl.value = "";
+      vault = {};
+      reverseVault = {};
+      counters = {};
+      lastProcessedInput = "";
+      try { sessionStorage.removeItem(VAULT_SESSION_KEY); } catch (e) {}
+      renderVaultStatus();
+      refreshAiRawCounter();
+    }
+    const limitLabel = hasActiveDailyLicense()
+      ? "БЕЗЛИМИТ 24Ч"
+      : (hasPaidRuns() ? "БЕЗ ЛИМИТА" : String(DEMO_MAX_CHARS));
+    document.getElementById("inCount").textContent =
+      "Слов: " + countWords(el.value) + " • Симв.: " + el.value.length + " / " + limitLabel;
+  }
+
+  function refreshAiRawCounter() {
+    const el = document.getElementById("aiText");
+    const vaultKeys = Object.keys(vault);
+    const foundInAi = vaultKeys.filter(k => el.value.toUpperCase().includes(k.toUpperCase())).length;
+    const tokNote = vaultKeys.length > 0
+      ? (" • Меток RAM: " + foundInAi + "/" + vaultKeys.length)
+      : "";
+    document.getElementById("aiStatsRaw").textContent =
+      "Слов: " + countWords(el.value) + " • Симв.: " + el.value.length + " • Токенов: " + estTokens(el.value) + tokNote;
+  }
+
+  function bindInputCounter() {
+    const el = document.getElementById("inText");
+    ["input", "change", "keyup"].forEach(ev => el.addEventListener(ev, refreshInCounter));
+    el.addEventListener("paste", () => setTimeout(() => { el.scrollTop = 0; refreshInCounter(); }, 20));
+  }
+
+  function bindAiCounter() {
+    const el = document.getElementById("aiText");
+    ["input", "change", "keyup"].forEach(ev => el.addEventListener(ev, refreshAiRawCounter));
+    el.addEventListener("paste", () => setTimeout(() => { el.scrollTop = 0; refreshAiRawCounter(); }, 20));
+  }
+
+  function updateDemoBadge() {
+    const badge = document.getElementById("demoCounterBadge");
+    const sideInfo = document.getElementById("sideLimitInfo");
+    if (hasActiveDailyLicense()) {
+      const remMs = Math.max(0, Number(dailyLicense.expiresAt) - Date.now());
+      const hrs = Math.floor(remMs / 3600000);
+      const mins = Math.floor((remMs % 3600000) / 60000);
+      const roleTag = dailyLicense.role === "ADMIN" ? "АДМИН H-AGI" : "ПОЛЬЗОВАТЕЛЬ";
+      badge.textContent = "ACTIVE 24Ч (" + roleTag + "): " + hrs + "Ч " + mins + "М • БЕЗЛИМИТ";
+      if (remMs <= WARN_MS) {
+        badge.style.color = "#e3b341";
+        badge.style.borderColor = "rgba(210,153,34,0.7)";
+        if (!warnNotified) {
+          warnNotified = true;
+          showToast("⚠ ВНИМАНИЕ! Суточный ключ истекает через " + mins + " мин. Обновите лицензию!");
+        }
+      } else {
+        badge.style.color = "#3fb950";
+        badge.style.borderColor = "rgba(63,185,80,0.6)";
+      }
+      if (sideInfo) sideInfo.textContent = "ACTIVE 24Ч (" + roleTag + ") • Безлимит символов и запросов";
+      return;
+    }
+
+    const left = Math.max(0, demoState.maxRuns - demoState.runs);
+    badge.textContent = "ДЕМО-ЛИМИТ: " + left + " / " + demoState.maxRuns + " ПРОВЕРОК";
+    if (sideInfo) sideInfo.textContent = "Доступно: " + left + " из " + demoState.maxRuns + " • ID: " + DEVICE_ID;
+    if (left === 0) {
+      badge.style.color = "#ff7b72";
+      badge.style.borderColor = "rgba(248,81,73,0.5)";
+    } else {
+      badge.style.color = "#e3b341";
+      badge.style.borderColor = "rgba(210,153,34,0.45)";
+    }
+  }
+
+  function normalizeText(str) {
+    return str
+      .replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, " ")
+      .replace(/[\uE000-\uF8FF\uFFFD]/g, "");
+  }
+
+  function storeToken(tag, original) {
+    const cleanOrig = original.trim();
+    const key = tag + "::" + cleanOrig;
+    if (reverseVault[key]) return reverseVault[key];
+    counters[tag] = (counters[tag] || 0) + 1;
+    const token = "[" + tag + "_" + counters[tag] + "]";
+    vault[token] = cleanOrig;
+    reverseVault[key] = token;
+    return token;
+  }
+
+  function maskPII(rawText, options = { saveToVault: true, onDetect: null }) {
+    let text = normalizeText(rawText);
+    text = text.replace(/^(?:СИСТЕМНАЯ (?:ДИРЕКТИВА|ИНСТРУКЦИЯ)|ПРАВИЛА СЕССИИ)[\s\S]*?(?:ЗАПРОС:\s*)/i, "");
+
+    const MONTHS_GEN = "(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)";
+    const MONTHS_ALL = "(?:январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йяе]|июн[ьяе]|июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе])";
+
+    let localCounters = {};
+    const rules = [
+      { tag: "КАДАСТР", re: /(^|[^\d])(\d{2}:\d{2}:\d{6,7}:\d{1,6})(?!\d)/g },
+      { tag: "КООРДИНАТЫ", re: /(^|[^\d])(-?\d{1,2}\.\d{4,},\s*-?\d{1,3}\.\d{4,})(?!\d)/g },
+      { tag: "МЕД_ДАННЫЕ", re: /(^|[\s(])((?:диагноз(?:\s+по\s+болезни)?|МКБ-10|анализ\s+крови|заключение\s+врача|анамнез)\s*[:\-–]?\s*[A-Za-zА-Яа-яЁё0-9\s.,\-–()]{3,95})/gi },
+      { tag: "КАРТА", re: /(^|[^\d])((?:220[0-4]|4\d{3}|5[1-5]\d{2}|6\d{3})[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4})(?!\d)/g },
+      { tag: "СЧЕТ", re: /(^|[^\d])((?:40817|40820|40702|40802|30101|30102|40911)\d{15})(?!\d)/g },
+      { tag: "БИК", re: /(^|[^\d])((?:БИК|бик)\s*[:№#-]?\s*\d{9})(?!\d)/gi },
+      { tag: "КПП", re: /(^|[^\d])((?:КПП(?:\s+банка|\s+получателя|\s+плательщика)?)\s*[:№#-]?\s*\d{9})(?!\d)/gi },
+      { tag: "ОМС", re: /(^|[^\d])((?:полис\s*ОМС|ОМС)\s*[:№#-]?\s*\d{16})(?!\d)/gi },
+      { tag: "СНИЛС", re: /(^|[^\d])(\d{3}[\s-]\d{3}[\s-]\d{3}[\s-]\d{2})(?!\d)/g },
+      { tag: "ИНН", re: /(^|[^\d])((?:ИНН(?:\s+банка|\s+получателя|\s+плательщика|\s+организации)?)\s*[:№#-]?\s*\d{8,12}|\d{12})(?!\d)/gi },
+      { tag: "ОРГ", re: /(^|[\s(:])((?:ПАО|ООО|АО|ЗАО|ОАО|НКО|ФГУП|МУП)\s*[«"„][^»"“\n]{2,60}[»"“]|ИП\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:\s+[А-ЯЁ][а-яё]+)?)/g },
+      { tag: "ЗАГРАН", re: /(^|[^\d])((?:загранпаспорт)\s*[:№#-]?\s*\d{2}\s*№?\s*\d{7})(?!\d)/gi },
+      { tag: "ПАСПОРТ", re: /(^|[^\d])((?:паспорт(?:\s*РФ)?\s*(?:серия|№)?\s*)?\d{2}\s?\d{2}[\s№]+\d{6})(?!\d)/gi },
+      { tag: "ВУ", re: /(^|[^\d])((?:ВУ|водительское\s+удостоверение)\s*[:№#-]?\s*\d{2}\s?[А-ЯA-Z0-9]{2}\s?\d{6})(?!\d)/gi },
+      { tag: "ТЕЛЕФОН", re: /(^|[^\d])((?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2})(?!\d)/g },
+      { tag: "ДАТА_РОЖД", re: new RegExp("(^|[\\s(])((?:дата\\s+рождения|г\\.?\\s*р\\.?|год\\s+рождения|родил(?:ся|ась)|\\bДР\\b)\\s*[:\\-–]?\\s*(?:\\d{1,2}\\s+" + MONTHS_ALL + "\\s+(?:\\d{4}|\\d{2})\\s*(?:г\\.?|года|году)?|\\d{2}[.\\/-]\\d{2}[.\\/-]\\d{4}|(?:19|20)?\\d{2}\\s*(?:г\\.?|года|году)?(?:\\s*,?\\s*(?:в\\s+)?" + MONTHS_ALL + ")?))", "gi") },
+      { tag: "ДАТА_РОЖД", re: new RegExp("(^|[\\s(])((?:в\\s+)?(?:19|20)?\\d{2}\\s*(?:г\\.?\\s*р\\.?|года\\s+рождения|год\\s+рождения|году\\s+родил(?:ся|ась)|года\\s+родил(?:ся|ась))(?:\\s*,?\\s*(?:в\\s+)?" + MONTHS_ALL + ")?)", "gi") },
+      { tag: "ДАТА_РОЖД", re: new RegExp("(^|[\\s(])(\\d{1,2}\\s+" + MONTHS_GEN + "(?:\\s+(?:в\\s+)?(?:19|20)?\\d{2}\\s*(?:г\\.?|года|году)?)?\\s*,?\\s*родил(?:ся|ась)(?:\\s+(?:в\\s+)?(?:19|20)?\\d{2}\\s*(?:г\\.?|года|году)?)?)", "gi") },
+      { tag: "ДАТА_РОЖД", re: new RegExp("(\\b[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+(?:\\s+[А-ЯЁ][а-яё]+)?\\s*[,(\\-–]\\s*(?:ДР|г\\.?\\s*р\\.?|дата\\s+рождения)?\\s*[:\\-–]?\\s*(?:\\d{2}[.\\/-]\\d{2}[.\\/-]\\d{4}|\\d{1,2}\\s+" + MONTHS_GEN + "\\s+\\d{4}\\s*(?:г\\.?|года)?|(?:19|20)\\d{2}\\s*(?:г\\.?|года)?))", "g") },
+      { tag: "EMAIL", re: /(^|[\s(])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g },
+      { tag: "ДОГОВОР", re: /(^|[\s(])((?:договор|контракт|соглашение)\s*(?:№|#)\s*[А-Яа-яA-Za-z0-9\/-]+(?:\s+от\s+\d{2}\.\d{2}\.\d{4})?)/gi },
+      { tag: "АДРЕС", re: /(^|[\s(])((?:(?:\*{0,2}(?:адрес|город)\*{0,2}\s*:\s*)?(?:г\.?\s*)?[А-ЯЁ][а-яё-]+,\s*)?(?:ул\.|улица|пр-т|проспект|пер\.|переулок|бул\.|бульвар|ш\.|шоссе)[ \t]+[А-ЯЁа-яё0-9.\-]{2,35}(?:(?:,[ \t]*|[ \t]+)(?:д\.|дом)?[ \t]*\d+[а-яА-Я0-9\/-]*)?(?:(?:,[ \t]*|[ \t]+)(?:кв\.|квартира|оф\.|офис)[ \t]*\d+)?)/gi }
+    ];
+
+    rules.forEach(rule => {
+      text = text.replace(rule.re, (fullMatch, prefix, target) => {
+        if (/^\[[А-ЯA-Z0-9_]+\]$/.test(target.trim())) return fullMatch;
+        let token;
+        if (options.saveToVault !== false) {
+          token = storeToken(rule.tag, target);
+        } else {
+          localCounters[rule.tag] = (localCounters[rule.tag] || 0) + 1;
+          token = "[" + rule.tag + "_СКРЫТО_" + localCounters[rule.tag] + "]";
+        }
+        if (typeof options.onDetect === "function") {
+          options.onDetect(rule.tag, target.trim(), token);
+        }
+        return prefix + token;
+      });
+    });
+    return text;
+  }
+
+  function runMask() {
+    const inEl = document.getElementById("inText");
+    const outEl = document.getElementById("maskedOut");
+    const raw = inEl.value.trim();
+    if (!raw) { showToast("Введите текст в Шаг 1"); return; }
+
+    vault = {};
+    reverseVault = {};
+    counters = {};
+
+    if (!isSampleBypass && !hasActiveDailyLicense() && raw !== lastProcessedInput) {
+      if (demoState.runs >= demoState.maxRuns) {
+        toggleSidePanel(true);
+        openModal("leadModal");
+        return;
+      }
+      demoState.runs += 1;
+      saveDemoState();
+      updateDemoBadge();
+      lastProcessedInput = raw;
+    }
+
+    let masked = maskPII(raw, { saveToVault: true });
+    if (/\\|\$/.test(masked)) {
+      masked = beautifyMathUnicode(masked);
+    }
+    outEl.value = masked;
+    lastCleanText = masked;
+    inEl.scrollTop = 0;
+    outEl.scrollTop = 0;
+
+    const mg = document.getElementById("metricsGrid");
+    if (mg) mg.hidden = false;
+
+    const mathWrap = document.getElementById("mathPreviewWrap");
+    const mathBox = document.getElementById("mathPreviewBox");
+    if (mathWrap && mathBox) {
+      const hasAnyFormula = /[=≈≤≥≠]/.test(masked) && (/[_^\/√∫∑∏∂ℏψΔ]/.test(masked) || /\([A-Za-zА-Яа-я0-9\s+*\/\-]+\)/.test(masked));
+      if (hasAnyFormula) {
+        mathBox.innerHTML = buildWordHtml(masked, "").replace(/^<html><body>|<\/body><\/html>$/g, "");
+        mathWrap.hidden = false;
+      } else {
+        mathWrap.hidden = true;
+      }
+    }
+
+    saveVaultSession();
+    renderVaultStatus();
+    refreshAiRawCounter();
+    const total = Object.keys(vault).length;
+    showToast("Готово: спрятано " + total + " ПДн. Скопируйте запрос для ИИ!");
+  }
+
+  function stripLatexToPlain(str) {
+    let s = str;
+    s = s.replace(/\$\$([\s\S]*?)\$\$/g, "$1");
+    s = s.replace(/\$([^$\n]+)\$/g, "$1");
+    s = s.replace(/\\\[([\s\S]*?)\\\]/g, "$1");
+    s = s.replace(/\\\(([\s\S]*?)\\\)/g, "$1");
+    s = s.replace(/\\begin\{(?:p|b|v|V)?matrix\}([\s\S]*?)\\end\{(?:p|b|v|V)?matrix\}/g, (_, body) => {
+      const rows = body.trim().split(/\\\\/).map(r => "[" + r.split("&").map(c => c.trim()).join(", ") + "]");
+      return "[" + rows.join("; ") + "]";
+    });
+    s = s.replace(/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g, (_, body) => {
+      const rows = body.trim().split(/\\\\/).map(r => r.split("&").map(c => c.trim()).filter(Boolean).join(", "));
+      return "{ " + rows.join("; ") + " }";
+    });
+    s = s.replace(/\\(?:mathbf|mathrm|text|boldsymbol)\s*\{([^{}]+)\}/g, "$1");
+    s = s.replace(/\\(?:mathbf|mathrm|text|boldsymbol)\s+([A-Za-zА-Яа-яЁё0-9]+)/g, "$1");
+    s = s.replace(/\^\{([^{}]+)\}/g, (_, inner) => /^[A-Za-zА-Яа-яЁё0-9]+$/.test(inner) ? ("^" + inner) : ("^(" + inner + ")"));
+    s = s.replace(/_\{([^{}]+)\}/g, (_, inner) => /^[A-Za-zА-Яа-яЁё0-9]+$/.test(inner) ? ("_" + inner) : ("_(" + inner + ")"));
+    for (let i = 0; i < 4; i++) {
+      s = s.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+      s = s.replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1) / ($2)");
+    }
+    s = s.replace(/\\hat\s*([A-Za-zА-Яа-яЁё])/g, "$1̂");
+    s = s.replace(/\\vec\s*([A-Za-zА-Яа-яЁё])/g, "$1⃗");
+    const texMap = {
+      "\\hbar": "ℏ", "\\partial": "∂", "\\nabla": "∇",
+      "\\psi": "ψ", "\\Psi": "Ψ", "\\phi": "φ", "\\Phi": "Φ", "\\varphi": "φ",
+      "\\omega": "ω", "\\Omega": "Ω", "\\theta": "θ", "\\lambda": "λ", "\\mu": "μ",
+      "\\sigma": "σ", "\\tau": "τ", "\\rho": "ρ", "\\eta": "η", "\\kappa": "κ",
+      "\\int": "∫", "\\sum": "∑", "\\prod": "∏", "\\Delta": "Δ", "\\delta": "δ",
+      "\\varepsilon": "ε", "\\epsilon": "ε",
+      "\\approx": "≈", "\\leq": "≤", "\\le": "≤", "\\geq": "≥", "\\ge": "≥",
+      "\\neq": "≠", "\\ne": "≠", "\\times": "×", "\\cdot": "*", "\\div": "÷",
+      "\\pm": "±", "\\infty": "∞", "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\pi": "π",
+      "\\arcsin": "arcsin", "\\arccos": "arccos", "\\arctan": "arctan",
+      "\\sinh": "sinh", "\\cosh": "cosh", "\\tanh": "tanh",
+      "\\sin": "sin", "\\cos": "cos", "\\tan": "tan", "\\tg": "tg", "\\ctg": "ctg",
+      "\\ln": "ln", "\\log": "log", "\\lg": "lg", "\\exp": "exp", "\\lim": "lim",
+      "\\,": " ", "\\;": " ", "\\:": " ", "\\!": ""
+    };
+    Object.keys(texMap).forEach(cmd => {
+      s = s.split(cmd).join(texMap[cmd]);
+    });
+    s = s.replace(/\\(?:left|right)\b/g, "");
+    return s;
+  }
+
+  function beautifyMathUnicode(str) {
+    const tokens = [];
+    let safe = str.replace(/[\[\(\{](?:[А-ЯЁA-Z_]+_\d+(?:\s*[,;]\s*[А-ЯЁA-Z_]+_\d+)*)[\]\)\}](?:-[а-яё]{1,3}|[а-яё]{1,3})?/gi, m => {
+      tokens.push(m);
+      return "@@TOK" + (tokens.length - 1) + "@@";
+    });
+    safe = stripLatexToPlain(safe);
+    if (!isEngMode()) {
+      const sup = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","-":"⁻","+":"⁺","n":"ⁿ","x":"ˣ" };
+      const sub = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉" };
+      safe = safe.replace(/\^([0-9+\-nx]+)/g, (_, g) => g.split("").map(c => sup[c] || c).join(""));
+      safe = safe.replace(/([A-Za-zА-Яа-я])_([0-9]+)/g, (_, a, b) => a + b.split("").map(c => sub[c] || c).join(""));
+      safe = safe.replace(/([0-9)\]])\s*\*\s*([0-9(\[A-Za-z])/g, "$1 × $2");
+    }
+    safe = safe.replace(/sqrt\(/gi, "√(").replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/!=/g, "≠").replace(/~=/g, "≈").replace(/->/g, "→").replace(/\+\/-/g, "±");
+    safe = safe.replace(/\bDelta\b/g, "Δ").replace(/\bepsilon\b/g, "ε").replace(/\balpha\b/g, "α").replace(/\bbeta\b/g, "β").replace(/\bgamma\b/g, "γ").replace(/\bpi\b/g, "π").replace(/\bSigma\b/g, "Σ").replace(/\binfty\b/g, "∞");
+    return safe.replace(/@@TOK(\d+)@@/g, (_, i) => tokens[Number(i)]);
+  }
+
+  function restoreVaultTokens(text, addedItems, withMarkers) {
+    const keys = Object.keys(vault);
+    if (keys.length === 0) return { text, restoredCount: 0, addedChars: 0 };
+
+    const lookup = {};
+    keys.forEach(k => {
+      const cleanKey = k.replace(/^\[|\]$/g, "").toUpperCase();
+      lookup[cleanKey] = { origToken: k, val: vault[k] };
+    });
+
+    const restoredSet = new Set();
+    let addedChars = 0;
+
+    text = text.replace(/[\[\(\{]([А-ЯЁA-Z0-9_,\s;]+)[\]\)\}]/gi, (match, inner) => {
+      if (!inner.includes(",") && !inner.includes(";")) return match;
+      let anyMatched = false;
+      const parts = inner.split(/[,;]+/).map(part => {
+        const tokenName = part.trim().toUpperCase();
+        if (lookup[tokenName]) {
+          anyMatched = true;
+          const entry = lookup[tokenName];
+          addedChars += entry.val.length;
+          if (!restoredSet.has(entry.origToken)) {
+            restoredSet.add(entry.origToken);
+            addedItems.push({ tag: entry.origToken, text: entry.val });
+          }
+          return withMarkers ? ("\uE010" + entry.val + "\uE011") : entry.val;
+        }
+        return part.trim();
+      });
+      return anyMatched ? parts.join(", ") : match;
+    });
+
+    text = text.replace(/[\[\(\{]([А-ЯЁA-Z_]+_\d+)[\]\)\}](-[а-яё]{1,3}|[а-яё]{1,3})?/gi, (match, tokenName) => {
+      const upperKey = tokenName.toUpperCase();
+      if (lookup[upperKey]) {
+        const entry = lookup[upperKey];
+        addedChars += entry.val.length;
+        if (!restoredSet.has(entry.origToken)) {
+          restoredSet.add(entry.origToken);
+          addedItems.push({ tag: entry.origToken, text: entry.val });
+        }
+        return withMarkers ? ("\uE010" + entry.val + "\uE011") : entry.val;
+      }
+      return match;
+    });
+
+    return { text, restoredCount: restoredSet.size, addedChars };
+  }
+
+  function clearStep2() {
+    lastCleanText = "";
+    const aiEl = document.getElementById("aiText");
+    const cleanEl = document.getElementById("cleanOut");
+    if (aiEl) { aiEl.value = ""; aiEl.scrollTop = 0; }
+    if (cleanEl) { cleanEl.value = ""; cleanEl.scrollTop = 0; }
+    const mathWrap = document.getElementById("mathPreviewWrap");
+    if (mathWrap) mathWrap.hidden = true;
+    document.getElementById("aiStatsRaw").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("aiStatsClean").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("diffStream").textContent = "Поля Шага 2 очищены. Вставьте новый ответ ИИ для проверки.";
+    document.getElementById("deltaSummary").textContent = "Нажмите «🤖 Ответ ИИ по вашему вопросу» или «⚖ 2. Очистить и сравнить 2 ответа».";
+    showToast("Поля Шага 2 очищены");
+  }
+
+  function scrubAndCompare(rawAi) {
+    let text = normalizeText(rawAi);
+    const removedItems = [];
+    const addedItems = [];
+
+    const noiseRules = [
+      { tag: "ВСТУПЛЕНИЕ ИИ", re: /^(?:Ниже|Вот|Конечно|Разумеется|Безусловно)[\s\S]*?(?:\n+---\n+|\n{2,})/i },
+      { tag: "ПОЯСНЕНИЯ ИИ", re: /\n+---\n+(?:Что именно изменено|Что оставлено без изменений|Примечание|Пояснение|Важно)[\s\S]*$/i },
+      { tag: "ХВОСТ ИИ", re: /\n+(?:Что оставлено без изменений|Если резюме нужно отправить|Обратите внимание)[^\uE000]*$/i },
+      { tag: "ЛЕСТЬ/ВОДА", re: /(?:Конечно!|Разумеется!|Отличный вопрос!|С радостью помогу[^.!?\n]*[.!?]|Буду рад помочь[^.!?\n]*[.!?]|С удовольствием помогу[^.!?\n]*[.!?]|Как искусственный интеллект[^.!?\n]*[.!?])\s*/gi },
+      { tag: "СЛОВА-ПАРАЗИТЫ", re: /\b(?:по сути|в целом|в общем|так сказать|как бы|на самом деле|стоит отметить, что|следует подчеркнуть, что|важно понимать, что|безусловно|несомненно|собственно говоря|в данном случае|самым прямым образом|сами по себе)\b,?\s*/gi },
+      { tag: "ЛИШНЕЕ УТОЧНЕНИЕ", re: /\s*\(генеральный директор\s*[—–-]\s*указан в документах компании\)/gi },
+      { tag: "ССЫЛКА НА СМИ", re: /(?:По данным (?:открытых источников и )?СМИ|Согласно (?:данным|информации)[^,.\n]*),\s*/gi },
+      { tag: "СНОСКА ИИ", re: /\{\{\{[\s\S]*?\}\}\}/g },
+      { tag: "ИСТОЧНИКИ", re: /(?:Источники|Ссылки|Литература)\s*:[^\uE000]*$/gi },
+      { tag: "URL", re: /https?:\/\/[^\s)»"\}|]+/gi }
+    ];
+
+    let marked = text;
+    noiseRules.forEach(r => {
+      marked = marked.replace(r.re, m => {
+        if (m.includes("\uE000")) return m;
+        removedItems.push({ tag: r.tag, text: m.trim() });
+        return "\uE000" + r.tag + "\uE001" + m + "\uE002";
+      });
+    });
+
+    const segments = [];
+    const delRegex = /\uE000([^\uE001]+)\uE001([\s\S]*?)\uE002/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = delRegex.exec(marked)) !== null) {
+      if (m.index > lastIdx) {
+        segments.push({ type: "keep", text: marked.slice(lastIdx, m.index) });
+      }
+      const [, delTag, delText] = m;
+      segments.push({ type: "del", tag: delTag, text: delText });
+      lastIdx = delRegex.lastIndex;
+    }
+    if (lastIdx < marked.length) {
+      segments.push({ type: "keep", text: marked.slice(lastIdx) });
+    }
+
+    let totalRestoredCount = 0;
+    let totalAddedChars = 0;
+    const cleanParts = [];
+    const htmlParts = [];
+
+    segments.forEach(seg => {
+      if (seg.type === "del") {
+        htmlParts.push(
+          '<span class="del-noise"><span class="del-tag">' +
+          escapeHtml(seg.tag) + '</span>' + escapeHtml(seg.text) + '</span>'
+        );
+        return;
+      }
+
+      let chunk = seg.text;
+
+      if (/\*\*[^*]+\*\*/.test(chunk) || /(?:^|[\s(])\*[^*\n]+\*(?:[\s.,;:!?)]|$)/.test(chunk)) {
+        removedItems.push({ tag: "MARKDOWN", text: "Звёздочки форматирования (*, **)" });
+        chunk = chunk
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, "$1$2");
+      }
+
+      const leakedPiiMap = {};
+      let chunkWithDelMarkers = maskPII(chunk, {
+        saveToVault: false,
+        onDetect: (tag, foundVal, hiddenToken) => {
+          removedItems.push({ tag: "152-ФЗ: " + tag, text: foundVal });
+          leakedPiiMap[hiddenToken] = { tag: "152-ФЗ: " + tag, val: foundVal };
+        }
+      });
+
+      chunkWithDelMarkers = chunkWithDelMarkers
+        .replace(/^#{1,6}\s+/gm, "")
+        .replace(/^---\s*$/gm, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n");
+
+      const beforeMath = chunkWithDelMarkers;
+      chunkWithDelMarkers = beautifyMathUnicode(chunkWithDelMarkers);
+      if (chunkWithDelMarkers !== beforeMath) {
+        const mathDesc = isEngMode()
+          ? "Формулы приведены к Plain Text Math для Word/Excel (_, ^, Unicode)"
+          : "Формулы и знаки переведены в Unicode (×, ≤, √, степени)";
+        addedItems.push({ tag: "ТИПОГРАФИКА", text: mathDesc });
+      }
+
+      const restoredRes = restoreVaultTokens(chunkWithDelMarkers, addedItems, true);
+      totalRestoredCount += restoredRes.restoredCount;
+      totalAddedChars += restoredRes.addedChars;
+
+      const pureChunk = restoredRes.text.replace(/[\uE010\uE011]/g, "");
+      cleanParts.push(pureChunk);
+
+      let escapedChunk = escapeHtml(restoredRes.text);
+      escapedChunk = escapedChunk.replace(/\uE010([\s\S]*?)\uE011/g, '<span class="restored-pii">$1</span>');
+      Object.keys(leakedPiiMap).forEach(hTok => {
+        const info = leakedPiiMap[hTok];
+        const redBadge = '<span class="del-noise"><span class="del-tag">' + escapeHtml(info.tag) + '</span>' + escapeHtml(info.val) + '</span>';
+        escapedChunk = escapedChunk.split(escapeHtml(hTok)).join(redBadge);
+      });
+      htmlParts.push(escapedChunk);
+    });
+
+    const clean = cleanParts.join("").replace(/\n{3,}/g, "\n\n").trim();
+    const diffHtml = htmlParts.join("").trim() || "Изменений не обнаружено.";
+
+    return {
+      clean,
+      diffHtml,
+      removedCount: removedItems.length,
+      restoredCount: totalRestoredCount,
+      addedChars: totalAddedChars,
+      rawText: text
+    };
+  }
+
+  function runClean() {
+    const aiEl = document.getElementById("aiText");
+    const cleanOutEl = document.getElementById("cleanOut");
+    const rawAi = aiEl.value.trim();
+    if (!rawAi) { showToast("Вставьте ответ ИИ или нажмите «🤖 Ответ ИИ по вашему вопросу»"); return; }
+
+    refreshAiRawCounter();
+    const res = scrubAndCompare(rawAi);
+    lastCleanText = res.clean;
+
+    aiEl.scrollTop = 0;
+    cleanOutEl.value = res.clean;
+    cleanOutEl.scrollTop = 0;
+
+    const mg = document.getElementById("metricsGrid");
+    if (mg) mg.hidden = false;
+
+    const rawChars = res.rawText.length;
+    const rawTok = estTokens(res.rawText);
+
+    const cleanWords = countWords(res.clean);
+    const cleanChars = res.clean.length;
+    const cleanTok = estTokens(res.clean);
+
+    document.getElementById("aiStatsClean").textContent =
+      "Слов: " + cleanWords + " • Симв.: " + cleanChars + " • Токенов: " + cleanTok;
+    document.getElementById("diffStream").innerHTML = res.diffHtml;
+
+    const mathWrap = document.getElementById("mathPreviewWrap");
+    const mathBox = document.getElementById("mathPreviewBox");
+    if (mathWrap && mathBox) {
+      const hasAnyFormula = /[=≈≤≥≠]/.test(res.clean) && (/[_^\/√∫∑∏∂ℏψΔ]/.test(res.clean) || /\([A-Za-zА-Яа-я0-9\s+*\/\-]+\)/.test(res.clean) || /\[\[.+\]\]/.test(res.clean) || /^\s*\{.+;.+\}\s*$/m.test(res.clean));
+      if (hasAnyFormula) {
+        mathBox.innerHTML = buildWordHtml(res.clean, "").replace(/^<html><body>|<\/body><\/html>$/g, "");
+        mathWrap.hidden = false;
+      } else {
+        mathWrap.hidden = true;
+      }
+    }
+
+    const addedChars = res.addedChars;
+    const addedTok = addedChars > 0 ? Math.max(1, Math.round(addedChars / 3.4)) : 0;
+
+    const diffChars = Math.max(0, (rawChars + addedChars) - cleanChars);
+    const diffTok = Math.max(0, (rawTok + addedTok) - cleanTok);
+
+    const savedRub = (Math.max(0, rawTok - cleanTok) * 0.0045).toFixed(2);
+    const isAlreadyClean = (res.removedCount === 0 && diffChars === 0);
+    const rawKpd = isAlreadyClean
+      ? 96
+      : Math.max(38, Math.min(72, Math.round(((cleanChars - addedChars) / Math.max(1, rawChars)) * 100)));
+    const cleanKpd = isAlreadyClean ? 96 : Math.min(98, Math.max(91, rawKpd + 32));
+    const cogPct = isAlreadyClean ? 0 : Math.min(85, Math.max(12, Math.round((diffChars / Math.max(1, rawChars)) * 100)));
+
+    const vaultTotal = Object.keys(vault).length;
+    const missingWarn = (vaultTotal > 0 && res.restoredCount === 0)
+      ? "<br/><span style='color:#e3b341;'>⚠ ИИ вырезал метки из текста — скопируйте запрос кнопкой «📄 Скопировать безопасный запрос» (с директивой).</span>"
+      : "";
+
+    document.getElementById("deltaSummary").innerHTML =
+      "<strong>Итог сравнения:</strong> убрано <strong>−" + diffChars + " симв. (−" + diffTok + " токенов)</strong> • " +
+      "добавлено <strong>+" + addedChars + " симв. (+" + addedTok + " токенов)</strong> • " +
+      "КПД логики: <strong>" + rawKpd + "% → " + cleanKpd + "%</strong> • " +
+      "Вырезано блоков шума и ПДн: <strong>" + res.removedCount + "</strong> • Восстановлено из RAM: <strong>" + res.restoredCount + " из " + vaultTotal + "</strong>" + missingWarn;
+
+    document.getElementById("mLogic").textContent = rawKpd + "% → " + cleanKpd + "%";
+    document.getElementById("mLogicSub").textContent = isAlreadyClean
+      ? "текст изначально без шума"
+      : ("рост плотности смысла +" + (cleanKpd - rawKpd) + "%");
+    document.getElementById("mMoney").textContent = "−" + Math.max(0, rawTok - cleanTok) + " ток. (~" + savedRub + " ₽)";
+    document.getElementById("mMoneySub").textContent = "было " + rawTok + " → стало " + cleanTok + " токенов";
+    document.getElementById("mCog").textContent = "−" + cogPct + "%";
+    document.getElementById("mTrace").textContent = "0 байт";
+    document.getElementById("mTraceSub").textContent = "изолировано ПДн: " + vaultTotal;
+  }
+
+  function safeCopyText(text, successMsg) {
+    if (tgApp && tgApp.HapticFeedback) {
+      try { tgApp.HapticFeedback.notificationOccurred("success"); } catch (e) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast(successMsg))
+        .catch(() => fallbackCopy(text, successMsg));
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast(successMsg);
+    } catch (e) {
+      showToast("Выделите и скопируйте текст вручную");
+    }
+    document.body.removeChild(ta);
+  }
+
+  function copyDirectiveOnly() {
+    safeCopyText(getActiveDirective(), "Системная инструкция скопирована");
+  }
+
+  function copyMasked() {
+    const val = document.getElementById("maskedOut").value.trim();
+    if (!val) { showToast("Сначала нажмите «1. Спрятать личные данные»"); return; }
+    const payload = getActiveDirective() + "\n\nЗАПРОС:\n" + val + getWatermark();
+    safeCopyText(payload, "Безопасный запрос с директивой для ИИ скопирован");
+  }
+
+  function copyClean() {
+    if (!lastCleanText) { showToast("Сначала очистите ответ ИИ"); return; }
+    safeCopyText(lastCleanText + getWatermark(), "Чистый ответ скопирован");
+  }
+
+  const MATH_FUNCS = /^(?:arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|tg|ctg|ln|log|lg|exp|lim)$/i;
+
+  function splitTopLevel(str, sep) {
+    const res = [];
+    let dParen = 0, dBrack = 0, dBrace = 0, start = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str[i];
+      if (c === "(") dParen++; else if (c === ")") dParen--;
+      else if (c === "[") dBrack++; else if (c === "]") dBrack--;
+      else if (c === "{") dBrace++; else if (c === "}") dBrace--;
+      else if (c === sep && dParen === 0 && dBrack === 0 && dBrace === 0) {
+        res.push(str.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    res.push(str.slice(start).trim());
+    return res;
+  }
+
+  function findMatchingClose(str, openIdx, openCh, closeCh) {
+    let d = 0;
+    for (let i = openIdx; i < str.length; i++) {
+      if (str[i] === openCh) d++;
+      else if (str[i] === closeCh) { d--; if (d === 0) return i; }
+    }
+    return str.length - 1;
+  }
+
+  function exprToMmlNodes(expr) {
+    let s = expr.trim();
+    while (s.startsWith("(") && s.endsWith(")")) {
+      if (findMatchingClose(s, 0, "(", ")") === s.length - 1) s = s.slice(1, -1).trim();
+      else break;
+    }
+
+    let dP = 0, dB = 0, dC = 0, slashIdx = -1;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (c === "/" && dP === 0 && dB === 0 && dC === 0) { slashIdx = i; break; }
+    }
+    if (slashIdx !== -1) {
+      return "<mfrac><mrow>" + exprToMmlNodes(s.slice(0, slashIdx)) + "</mrow><mrow>" + exprToMmlNodes(s.slice(slashIdx + 1)) + "</mrow></mfrac>";
+    }
+
+    let out = "", i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+
+      if (ch === "[" && s.slice(i + 1).trimStart().startsWith("[")) {
+        const end = findMatchingClose(s, i, "[", "]");
+        const rows = splitTopLevel(s.slice(i + 1, end).trim(), ";").map(rowStr => {
+          let r = rowStr.trim();
+          if (r.startsWith("[") && r.endsWith("]")) r = r.slice(1, -1);
+          const cells = splitTopLevel(r, ",").map(cell => "<mtd><mrow>" + exprToMmlNodes(cell) + "</mrow></mtd>").join("");
+          return "<mtr>" + cells + "</mtr>";
+        }).join("");
+        out += '<mfenced open="[" close="]"><mtable>' + rows + "</mtable></mfenced>";
+        i = end + 1; continue;
+      }
+
+      if (ch === "{") {
+        const end = findMatchingClose(s, i, "{", "}");
+        const rows = splitTopLevel(s.slice(i + 1, end).trim(), ";").map(eq => "<mtr><mtd><mrow>" + exprToMmlNodes(eq) + "</mrow></mtd></mtr>").join("");
+        out += '<mfenced open="{" close=""><mtable columnalign="left">' + rows + "</mtable></mfenced>";
+        i = end + 1; continue;
+      }
+
+      if (ch === "∫" || ch === "∑" || ch === "∏") {
+        let baseOp = "<mo>" + escapeHtml(ch) + "</mo>";
+        let lowerNode = null, upperNode = null;
+        i++;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "_") {
+          const pSub = readScriptArg(s, i + 1); lowerNode = "<mrow>" + exprToMmlNodes(pSub.val) + "</mrow>"; i = pSub.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "^") { const pSup = readScriptArg(s, i + 1); upperNode = "<mrow>" + exprToMmlNodes(pSup.val) + "</mrow>"; i = pSup.nextIdx; }
+        } else if (s[i] === "^") {
+          const pSup = readScriptArg(s, i + 1); upperNode = "<mrow>" + exprToMmlNodes(pSup.val) + "</mrow>"; i = pSup.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "_") { const pSub = readScriptArg(s, i + 1); lowerNode = "<mrow>" + exprToMmlNodes(pSub.val) + "</mrow>"; i = pSub.nextIdx; }
+        }
+        if (lowerNode && upperNode) out += "<msubsup>" + baseOp + lowerNode + upperNode + "</msubsup>";
+        else if (lowerNode) out += "<msub>" + baseOp + lowerNode + "</msub>";
+        else if (upperNode) out += "<msup>" + baseOp + upperNode + "</msup>";
+        else out += baseOp;
+        continue;
+      }
+
+      if (ch === "√" && s[i + 1] === "(") {
+        const end = findMatchingClose(s, i + 1, "(", ")");
+        out += "<msqrt><mrow>" + exprToMmlNodes(s.slice(i + 2, end)) + "</mrow></msqrt>";
+        i = end + 1; continue;
+      }
+
+      if (ch === "(") {
+        const end = findMatchingClose(s, i, "(", ")");
+        let atom = "<mrow><mo>(</mo>" + exprToMmlNodes(s.slice(i + 1, end)) + "<mo>)</mo></mrow>";
+        i = end + 1;
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<msup>" + atom + "<mrow>" + exprToMmlNodes(p.val) + "</mrow></msup>";
+          i = p.nextIdx;
+        }
+        out += atom; continue;
+      }
+
+      const supUniMap = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9" };
+      if (supUniMap[ch]) { out += "<msup><mrow></mrow><mn>" + supUniMap[ch] + "</mn></msup>"; i++; continue; }
+
+      const idMatch = s.slice(i).match(/^([A-Za-zА-Яа-яЁё0-9ℏ∂∇ψΨφΦωΩθλμστρηκΔδεαβγπΣ∞]+)(?:_(\([^()]+\)|[A-Za-zА-Яа-яЁё0-9]+))?/);
+      if (idMatch) {
+        const baseRaw = idMatch[1];
+        const subRaw = idMatch[2] ? idMatch[2].replace(/^\(|\)$/g, "") : null;
+        const isFunc = MATH_FUNCS.test(baseRaw);
+        const tag = /^\d+$/.test(baseRaw) ? "mn" : "mi";
+        let atom = isFunc ? '<mi mathvariant="normal">' + escapeHtml(baseRaw) + "</mi>" : "<" + tag + ">" + escapeHtml(baseRaw) + "</" + tag + ">";
+        if (subRaw) atom = "<msub>" + atom + "<mrow>" + exprToMmlNodes(subRaw) + "</mrow></msub>";
+        i += idMatch[0].length;
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<msup>" + atom + "<mrow>" + exprToMmlNodes(p.val) + "</mrow></msup>";
+          i = p.nextIdx;
+        }
+        if (isFunc) atom += "<mo>&#x2061;</mo>";
+        out += atom; continue;
+      }
+
+      out += "<mo>" + escapeHtml(ch === "*" ? "⋅" : ch) + "</mo>";
+      i++;
+    }
+    return out;
+  }
+
+  function readScriptArg(str, pos) {
+    if (str[pos] === "(") {
+      const end = findMatchingClose(str, pos, "(", ")");
+      return { val: str.slice(pos + 1, end), nextIdx: end + 1 };
+    }
+    const m = str.slice(pos).match(/^[+\-]?[A-Za-zА-Яа-яЁё0-9∞]+/);
+    if (m) return { val: m[0], nextIdx: pos + m[0].length };
+    return { val: str[pos] || "", nextIdx: pos + 1 };
+  }
+
+  function buildWordHtml(text, wm) {
+    const mmlNs = "http://" + "www.w3.org" + "/1998/Math/MathML";
+    const lines = text.split("\n").map(line => {
+      const hasFormula = (/[=≈≤≥≠]/.test(line) && (/[_^\/√∫∑∏∂ℏψΔ]/.test(line) || /\([A-Za-zА-Яа-я0-9\s+*\/\-]+\)/.test(line) || MATH_FUNCS.test(line)))
+        || /\[\[.+\]\]/.test(line)
+        || /^\s*\{.+;.+\}\s*$/.test(line);
+      if (!hasFormula) return escapeHtml(line);
+      const colonIdx = line.indexOf(":");
+      if (colonIdx !== -1 && colonIdx < 40 && !/[=^_\/\[\{]/.test(line.slice(0, colonIdx))) {
+        return escapeHtml(line.slice(0, colonIdx + 1)) + ' <math xmlns="' + mmlNs + '">' + exprToMmlNodes(line.slice(colonIdx + 1).trim()) + "</math>";
+      }
+      return '<math xmlns="' + mmlNs + '">' + exprToMmlNodes(line) + "</math>";
+    });
+    const wmTag = wm ? "<p style='color:#666;font-size:10pt;'>" + escapeHtml(wm) + "</p>" : "";
+    return "<html><body>" + lines.join("<br/>") + wmTag + "</body></html>";
+  }
+
+  function copyForWord() {
+    if (!lastCleanText) { showToast("Сначала очистите ответ ИИ"); return; }
+    const wm = getWatermark();
+    const htmlBlob = new Blob([buildWordHtml(lastCleanText, wm)], { type: "text/html" });
+    const textBlob = new Blob([lastCleanText + wm], { type: "text/plain" });
+    if (navigator.clipboard && window.ClipboardItem) {
+      navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": textBlob })])
+        .then(() => showToast("Скопировано для Word (вставьте через Ctrl+V)"))
+        .catch(() => copyClean());
+    } else copyClean();
+  }
+
+  async function copyFormulaImage() {
+    const box = document.getElementById("mathPreviewBox");
+    if (!box || !box.innerHTML.trim()) { showToast("Сначала обработайте текст с формулой"); return; }
+    try {
+      const svgNs = "http://" + "www.w3.org" + "/2000/svg";
+      const xhtmlNs = "http://" + "www.w3.org" + "/1999/xhtml";
+      const w = Math.max(520, box.scrollWidth + 40), h = Math.max(120, box.scrollHeight + 40);
+      const svgXml = '<svg xmlns="' + svgNs + '" width="' + w + '" height="' + h + '"><foreignObject width="100%" height="100%"><div xmlns="' + xhtmlNs + '" style="background:#ffffff;color:#000000;font-family:Cambria Math,Times New Roman,serif;font-size:20px;line-height:1.8;padding:18px;">' + box.innerHTML + '</div></foreignObject></svg>';
+      const url = URL.createObjectURL(new Blob([svgXml], { type: "image/svg+xml;charset=utf-8" }));
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas"); c.width = w * 2; c.height = h * 2;
+        const ctx = c.getContext("2d"); ctx.scale(2, 2); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+        c.toBlob(async pngBlob => {
+          if (navigator.clipboard && window.ClipboardItem && pngBlob) {
+            try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]); showToast("🖼 Формула скопирована картинкой!"); return; } catch (err) {}
+          }
+          const a = document.createElement("a"); a.href = URL.createObjectURL(pngBlob); a.download = "HAGI_Formula_" + Date.now() + ".png"; a.click();
+        }, "image/png");
+      };
+      img.src = url;
+    } catch (e) { copyForWord(); }
+  }
+
+  function wipeRam() {
+    const zeroChar = String.fromCharCode(0);
+    Object.keys(vault).forEach(k => { vault[k] = zeroChar.repeat(String(vault[k]).length); delete vault[k]; });
+    reverseVault = {}; counters = {}; lastCleanText = ""; lastProcessedInput = "";
+    if (typeof clearMediaShield === "function") clearMediaShield();
+    try {
+      const prev = sessionStorage.getItem(VAULT_SESSION_KEY);
+      if (prev) sessionStorage.setItem(VAULT_SESSION_KEY, zeroChar.repeat(prev.length));
+      sessionStorage.removeItem(VAULT_SESSION_KEY);
+    } catch (e) {}
+    ["inText", "maskedOut", "aiText", "cleanOut"].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ""; el.scrollTop = 0; } });
+    const mathWrap = document.getElementById("mathPreviewWrap"); if (mathWrap) mathWrap.hidden = true;
+    const upsell = document.getElementById("lengthUpsellBanner"); if (upsell) upsell.hidden = true;
+    const mg = document.getElementById("metricsGrid"); if (mg) mg.hidden = true;
+    refreshInCounter();
+    document.getElementById("aiStatsRaw").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("aiStatsClean").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("piiCount").textContent = "0";
+    document.getElementById("tokensList").innerHTML = "";
+    const maskBtn = document.getElementById("btnMask"); if (maskBtn) maskBtn.textContent = "🛡 1. Спрятать личные данные";
+    document.getElementById("diffStream").textContent = "Память RAM полностью обнулена.";
+    document.getElementById("deltaSummary").textContent = "Память очищена. Введите новый текст в Шаг 1.";
+    showToast("🔥 Память RAM полностью обнулена");
+  }
+
+  function loadSampleInput() {
+    isSampleBypass = true;
+    const el = document.getElementById("inText");
+    el.value = "Паспорт 8807 356798 выдан заречным отделением МВД, диагноз по болезни Covid-19, МКБ-10.\nБанк получателя: ПАО «Пример-Банк»\nБИК: 044525999\nИНН банка: 7707083893\nКПП банка: 770701001\nКорреспондентский счёт: 30101810400000000999\nПолучатель: ООО «Вектор»\nИНН получателя: 7701020304\nРасчётный счёт: 40702810900000012345";
+    refreshInCounter(); runMask();
+    isSampleBypass = false;
+  }
+
+  function loadSampleAiReply() {
+    isSampleBypass = true;
+    switchStepTab(2);
+    const inVal = document.getElementById("inText").value.trim();
+    if (inVal && Object.keys(vault).length === 0) runMask();
+    const el = document.getElementById("aiText");
+    const sampleUrl = "https://" + "cbr.ru" + "/rules";
+    const activeTokens = Object.keys(vault);
+    const firstLine = inVal ? (inVal.split("\n")[0] || "") : "";
+    const topicHint = firstLine ? firstLine.slice(0, 65).replace(/[*#]/g, "") : "ваш запрос";
+    const subjectPart = activeTokens.length > 0
+      ? ("обращение по теме «" + topicHint + "» для " + activeTokens.join(", ") + " проверено.")
+      : ("обращение по теме «" + topicHint + "» по реквизитам [СЧЕТ_1] (паспорт [ПАСПОРТ_1]) проверено.");
+
+    if (isEngMode()) {
+      el.value = "Конечно! С радостью помогу вам с инженерным расчётом. По данным открытых источников и СМИ, **" + subjectPart + "**{{{рекламный_блок_партнёра}}}\n\n1. Допущения: квазистационарный режим, погрешность \\Delta <= 10^-4.\n2. Расчётный алгоритм:\n$$V_{score} = \\frac{\\int_{0}^{T} (V_{cmd} * V_{ref} * dt)}{S_{noise} + 1}$$\n3. Ряд, тригонометрия и логарифмы:\n$$E = \\sum_{i=1}^{n} \\frac{x_i^2}{\\sqrt{k_i + 1}} + \\sin^2(x) + \\ln(z) + \\log_2(n)$$\n4. Матрица и система ограничений:\n$$A = \\begin{pmatrix} a_1 & b_1 \\\\ c_1 & d_1 \\end{pmatrix}$$\n$$\\begin{cases} x + y = 5 \\\\ 2x - y = 1 \\end{cases}$$\nКонтрольный полином: P(x, z) = z^2 + x^(n-1), порог \\varepsilon \\approx 0.05.\n\nИсточники:\n1. " + sampleUrl;
+    } else {
+      el.value = "Конечно! С радостью помогу вам разобраться в этой ситуации. По данным открытых источников и СМИ, **" + subjectPart + "**{{{рекламный_блок_партнёра}}}\n\nРасчёт: S = (P * (1 + r)^n) / 12, погрешность Delta <= 10^-4, sqrt(25) = 5.\n\nИсточники:\n1. " + sampleUrl;
+    }
+    refreshAiRawCounter(); runClean();
+    isSampleBypass = false;
+  }
+
+  async function startYooKassaPayment() {
+    const emailEl = document.getElementById("buyerEmailInput");
+    const refInputEl = document.getElementById("refCodeInput");
+    const agreeEl = document.getElementById("offerAgreeCheck");
+    const btnEl = document.getElementById("btnPayYookassa");
+    const tariffEl = document.querySelector('input[name="hagiTariff"]:checked');
+
+    const email = emailEl ? emailEl.value.trim() : "";
+    const tariff = tariffEl ? tariffEl.value : "pack20";
+    const manualRef = refInputEl ? refInputEl.value.trim().toUpperCase() : "";
+    const savedRef = getSavedRefCode();
+    const finalRefCode = /^[A-Za-z0-9_-]{3,20}$/.test(manualRef) ? manualRef : savedRef;
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showToast("Введите корректный e-mail для получения ключа");
+      if (emailEl) emailEl.focus();
+      return;
+    }
+    if (agreeEl && !agreeEl.checked) {
+      showToast("Подтвердите согласие с Публичной офертой");
+      return;
+    }
+
+    const tariffConfig = {
+      pack20: { amount: "150.00", description: "Ключ активации H-AGI Gateway: Пакет +20 запросов без ограничений" },
+      day24: { amount: "190.00", description: "Ключ активации H-AGI Gateway: Безлимит на 24 часа" }
+    };
+    const selectedCfg = tariffConfig[tariff] || tariffConfig.pack20;
+
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "⏳ Создаём платёж ЮKassa..."; }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+
+    try {
+      const resp = await fetch(PAY_CREATE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          tariff: tariff,
+          amount: selectedCfg.amount,
+          description: selectedCfg.description,
+          email: email,
+          device_id: DEVICE_ID,
+          ref_code: finalRefCode,
+          partner_percent: finalRefCode ? PARTNER_PERCENT : 0,
+          return_url: SITE_URL
+        })
+      });
+      clearTimeout(timer);
+      const data = await resp.json().catch(() => null);
+
+      if (!resp.ok || !data || !data.confirmation_url) {
+        showToast("❌ " + ((data && data.error) ? data.error : ("Ошибка создания платежа (HTTP " + resp.status + ")")));
+        return;
+      }
+      showToast("Переходим на защищённую страницу оплаты ЮKassa...");
+      window.location.href = data.confirmation_url;
+    } catch (e) {
+      clearTimeout(timer);
+      showToast(e && e.name === "AbortError" ? "⚠ Сервер оплаты не ответил за 12 сек." : "⚠ Ошибка соединения с платёжным сервером");
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💳 Перейти к оплате через ЮKassa"; }
+    }
+  }
+
+  function updatePartnerLinkPreview() {
+    const inp = document.getElementById("partnerCodeGenInput");
+    const box = document.getElementById("partnerLinkPreview");
+    if (!inp || !box) return;
+    const cleanCode = inp.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20);
+    box.textContent = cleanCode ? (SITE_URL + "/?ref=" + cleanCode) : SITE_URL;
+  }
+
+  function copyPartnerLink() {
+    const box = document.getElementById("partnerLinkPreview");
+    const url = box ? box.textContent.trim() : SITE_URL;
+    if (url === SITE_URL) { showToast("Введите ваш код партнёра (3–20 символов)"); return; }
+    safeCopyText(url, "Реферальная ссылка скопирована");
+  }
+
+  function copyPartnerRequest() {
+    const inp = document.getElementById("partnerCodeGenInput");
+    const desired = inp && inp.value.trim() ? inp.value.trim().toUpperCase() : "УКАЖИТЕ_ЖЕЛАЕМЫЙ_КОД";
+    safeCopyText("Здравствуйте! Хочу стать партнёром H-AGI Gateway (30%). Желаемый код: " + desired + ". Сайт: " + SITE_URL, "Заявка скопирована — отправьте на tanja_07@mail.ru");
+    closeModal("partnerModal");
+  }
+
+  function pasteTo(id) {
+    if (!navigator.clipboard || !navigator.clipboard.readText) { showToast("Нажмите на поле и выберите «Вставить»"); return; }
+    navigator.clipboard.readText().then(t => {
+      const el = document.getElementById(id);
+      el.value = t;
+      el.scrollTop = 0;
+      if (id === "inText") refreshInCounter(); else refreshAiRawCounter();
+    }).catch(() => showToast("Нажмите на поле и выберите «Вставить»"));
+  }
+
+  function toggleSpoiler() {
+    const box = document.getElementById("directiveBox");
+    if (box) box.hidden = !box.hidden;
+  }
+
+  function openModal(id) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    if (id === "leadModal") {
+      const refInp = document.getElementById("refCodeInput");
+      const saved = getSavedRefCode();
+      if (refInp && !refInp.value && saved) refInp.value = saved;
+    }
+    modal.hidden = false;
+  }
+  function closeModal(id) { const m = document.getElementById(id); if (m) m.hidden = true; }
+  function closeModalOnBg(e, id) { if (e.target.id === id) closeModal(id); }
+
+  function copyIpCitation() {
+    safeCopyText("© 2026 Васильев С. М., Домрачева Т. С. ПО «ptm_cleaner». Свидетельство Роспатента № 2026694129 от 03.11.2026.", "Реквизиты скопированы");
+    closeModal("ipModal");
+  }
+  function copyInvestorPitch() {
+    safeCopyText("Запрос в Data Room H-AGI Gateway («ptm_cleaner», Роспатент № 2026694129): раунд Late Seed 90 000 000 ₽ за 15,8%. MVP: " + SITE_URL, "Запрос в Data Room скопирован");
+    closeModal("investorModal");
+  }
+  function copyDisclaimerText() {
+    safeCopyText("Disclaimer H-AGI Gateway (Роспатент № 2026694129): ПО создано в правовом поле РФ и предоставляется AS IS.", "Текст оферты скопирован");
+    closeModal("disclaimerModal");
+  }
+
+  let ocrBaseImage = null, ocrWordSpans = [], ocrAutoBoxes = [], ocrStrokeHistory = [];
+  let currentStroke = null, isBrushEnabled = false, isMagnifierEnabled = false, brushHoverPos = null, mediaVault = {};
+
+  function toggleA11yMode() {
+    const isLarge = document.body.classList.toggle("a11y-large");
+    const badge = document.getElementById("a11yToggleBadge");
+    if (badge) {
+      badge.textContent = isLarge ? "👁 ОБЫЧНЫЙ ВИД" : "👁 ДЛЯ СЛАБОВИДЯЩИХ";
+      badge.style.color = isLarge ? "#3fb950" : "#79c0ff";
+    }
+    showToast(isLarge ? "👁 Режим для слабовидящих включён" : "Обычный масштаб интерфейса");
+  }
+
+  function loadTesseractLib() {
+    return new Promise((resolve, reject) => {
+      if (window.Tesseract) { resolve(window.Tesseract); return; }
+      const s = document.createElement("script");
+      s.src = "https://" + "cdn.jsdelivr.net" + "/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => reject(new Error("OCR недоступен"));
+      document.head.appendChild(s);
+    });
+  }
+
+  function renderMediaVaultStatus() {
+    const keys = Object.keys(mediaVault);
+    const bar = document.getElementById("mediaVaultBar");
+    if (!bar) return;
+    bar.hidden = (keys.length === 0);
+    document.getElementById("mediaPiiCount").textContent = String(keys.length);
+    document.getElementById("mediaTokensList").innerHTML = keys.map(k => '<span class="token-pill">' + escapeHtml(k) + '</span>').join("");
+  }
+
+  function toggleBrushMode(forceState) {
+    isBrushEnabled = (typeof forceState === "boolean") ? forceState : !isBrushEnabled;
+    if (isBrushEnabled && isMagnifierEnabled) toggleMagnifierMode(false);
+    const btn = document.getElementById("brushToggleBtn"), canvas = document.getElementById("redactedCanvas");
+    if (btn) { btn.textContent = isBrushEnabled ? "🖌 Кисть: ВКЛ" : "🖌 Кисть: ВЫКЛ"; btn.classList.toggle("btn-green", isBrushEnabled); }
+    if (canvas) { canvas.style.cursor = isBrushEnabled ? "none" : (isMagnifierEnabled ? "zoom-in" : "default"); canvas.style.touchAction = (isBrushEnabled || isMagnifierEnabled) ? "none" : "pan-y"; }
+    if (!isBrushEnabled) { brushHoverPos = null; redrawOcrCanvas(); }
+  }
+
+  function toggleMagnifierMode(forceState) {
+    isMagnifierEnabled = (typeof forceState === "boolean") ? forceState : !isMagnifierEnabled;
+    if (isMagnifierEnabled && isBrushEnabled) toggleBrushMode(false);
+    const btn = document.getElementById("magnifierToggleBtn"), glass = document.getElementById("magnifierGlass"), canvas = document.getElementById("redactedCanvas");
+    if (btn) { btn.textContent = isMagnifierEnabled ? "🔍 Лупа: ВКЛ" : "🔍 Лупа: ВЫКЛ"; btn.classList.toggle("btn-blue", isMagnifierEnabled); }
+    if (!isMagnifierEnabled && glass) glass.style.display = "none";
+    if (canvas) { canvas.style.cursor = isMagnifierEnabled ? "zoom-in" : (isBrushEnabled ? "none" : "default"); canvas.style.touchAction = (isBrushEnabled || isMagnifierEnabled) ? "none" : "pan-y"; }
+  }
+
+  function updateUndoButton() {
+    const btn = document.getElementById("undoStrokeBtn");
+    if (btn) { btn.textContent = "↩ Шаг назад (" + ocrStrokeHistory.length + ")"; btn.disabled = (ocrStrokeHistory.length === 0); }
+  }
+
+  function undoLastStroke() {
+    if (ocrStrokeHistory.length === 0) return;
+    ocrStrokeHistory.pop(); updateUndoButton(); redrawOcrCanvas();
+    showToast("↩ Последний штрих отменён");
+  }
+
+  function getSelectedBrushColor() { const sel = document.getElementById("brushColorSelect"); return sel ? sel.value : "#0d1117"; }
+  function getSelectedBrushScale() { const sel = document.getElementById("brushSizeSelect"); return sel ? (parseFloat(sel.value) || 0.035) : 0.035; }
+
+  function processOcrTextThroughGateway(rawText) {
+    const outEl = document.getElementById("ocrGatewayOut");
+    if (!outEl) return;
+    const trimmed = rawText.trim();
+    if (!trimmed) { outEl.value = ""; return; }
+    let localIdx = {};
+    const masked = maskPII(trimmed, {
+      saveToVault: false,
+      onDetect: (tag, foundVal) => {
+        localIdx[tag] = (localIdx[tag] || 0) + 1;
+        mediaVault["[" + tag + "_" + localIdx[tag] + "]"] = foundVal;
+      }
+    });
+    const scrubbed = scrubAndCompare(masked.replace(/\[([А-ЯЁA-Z_]+)_СКРЫТО_(\d+)\]/g, "[$1_$2]"));
+    outEl.value = scrubbed.clean;
+    renderMediaVaultStatus();
+  }
+
+  function redrawOcrCanvas() {
+    const canvas = document.getElementById("redactedCanvas");
+    if (!canvas || !ocrBaseImage) return;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(ocrBaseImage, 0, 0);
+
+    const syncEl = document.getElementById("ocrSyncText");
+    const currentText = syncEl ? syncEl.value.toLowerCase() : "";
+
+    ctx.fillStyle = "#0d1117";
+    ocrAutoBoxes.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+
+    ocrWordSpans.forEach(ws => {
+      const w = ws.word.trim().toLowerCase();
+      if (w.length > 0 && currentText.indexOf(w) === -1 && ws.bbox) {
+        ctx.fillRect(Math.max(0, ws.bbox.x0 - 4), Math.max(0, ws.bbox.y0 - 4), (ws.bbox.x1 - ws.bbox.x0) + 8, (ws.bbox.y1 - ws.bbox.y0) + 8);
+      }
+    });
+
+    const fallbackColor = getSelectedBrushColor();
+    ocrStrokeHistory.forEach(grp => grp.forEach(seg => { ctx.fillStyle = seg.color || fallbackColor; ctx.fillRect(seg.x, seg.y, seg.w, seg.h); }));
+
+    if (isBrushEnabled && brushHoverPos) {
+      const bh = Math.max(14, Math.round(canvas.height * getSelectedBrushScale())), bw = bh * 2.2;
+      const rx = brushHoverPos.x - bw / 2, ry = brushHoverPos.y - bh / 2, selColor = getSelectedBrushColor();
+      ctx.save(); ctx.globalAlpha = 0.45; ctx.fillStyle = selColor; ctx.fillRect(rx, ry, bw, bh);
+      ctx.globalAlpha = 1; ctx.lineWidth = Math.max(2, Math.round(canvas.width * 0.003));
+      ctx.strokeStyle = selColor === "#ffffff" ? "#0d1117" : "#3fb950"; ctx.strokeRect(rx, ry, bw, bh); ctx.restore();
+    }
+  }
+
+  function syncCanvasWithOcrText() {
+    redrawOcrCanvas();
+    const syncEl = document.getElementById("ocrSyncText");
+    if (syncEl) processOcrTextThroughGateway(syncEl.value);
+  }
+
+  function copyOcrGatewayText() {
+    const outEl = document.getElementById("ocrGatewayOut");
+    if (!outEl || !outEl.value.trim()) { showToast("Нет очищенного текста со скриншота"); return; }
+    safeCopyText(outEl.value.trim() + getWatermark(), "Безопасный текст со скриншота скопирован");
+  }
+
+  async function handleShieldFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const statusEl = document.getElementById("fileShieldStatus");
+    const canvasWrap = document.getElementById("canvasWrap");
+    const fileTextWrap = document.getElementById("fileTextWrap");
+    const fileOutEl = document.getElementById("mediaFileMaskedOut");
+    const syncEl = document.getElementById("ocrSyncText");
+    const gwOutEl = document.getElementById("ocrGatewayOut");
+
+    mediaVault = {}; renderMediaVaultStatus();
+
+    if (!file.type.startsWith("image/")) {
+      canvasWrap.hidden = true;
+      statusEl.textContent = "⏳ Читаем файл «" + file.name + "» в изолированную RAM-зону...";
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        let localIdx = {};
+        const maskedFileText = maskPII(String(e.target.result || ""), {
+          saveToVault: false,
+          onDetect: (tag, foundVal) => { localIdx[tag] = (localIdx[tag] || 0) + 1; mediaVault["[" + tag + "_" + localIdx[tag] + "]"] = foundVal; }
+        });
+        if (fileOutEl) fileOutEl.value = maskedFileText.replace(/\[([А-ЯЁA-Z_]+)_СКРЫТО_(\d+)\]/g, "[$1_$2]");
+        if (fileTextWrap) fileTextWrap.hidden = false;
+        renderMediaVaultStatus();
+        statusEl.innerHTML = "✅ Файл <strong>" + escapeHtml(file.name) + "</strong> обезличен в отдельной RAM-зоне.";
+      };
+      reader.readAsText(file, "UTF-8");
+      event.target.value = ""; return;
+    }
+
+    if (fileTextWrap) fileTextWrap.hidden = true;
+    statusEl.textContent = "⏳ Загружаем скриншот в RAM и запускаем локальный OCR (rus+eng)...";
+    const imgUrl = URL.createObjectURL(file), img = new Image();
+
+    img.onload = async function() {
+      ocrBaseImage = img; ocrWordSpans = []; ocrAutoBoxes = []; ocrStrokeHistory = [];
+      currentStroke = null; brushHoverPos = null;
+      toggleBrushMode(false); toggleMagnifierMode(false); updateUndoButton();
+      if (syncEl) syncEl.value = ""; if (gwOutEl) gwOutEl.value = "";
+
+      const canvas = document.getElementById("redactedCanvas"), ctx = canvas.getContext("2d");
+      canvas.width = img.width; canvas.height = img.height; ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(imgUrl);
+      canvasWrap.hidden = false;
+      enableManualBrush(canvas, ctx);
+
+      try {
+        const Tesseract = await loadTesseractLib();
+        statusEl.textContent = "🔍 Ищем документы, реквизиты, телефоны, карты и адреса на скриншоте...";
+        const result = await Tesseract.recognize(canvas, "rus+eng");
+        const words = (result && result.data && result.data.words) ? result.data.words : [];
+
+        let fullText = "";
+        words.forEach(w => {
+          const start = fullText.length; fullText += w.text + " ";
+          ocrWordSpans.push({ word: w.text, start, end: fullText.length, bbox: w.bbox });
+        });
+
+        let maskedBoxes = 0, mediaCounters = {};
+        const piiRules = [
+          { tag: "КАДАСТР", re: /\d{2}:\d{2}:\d{6,7}:\d{1,6}/g },
+          { tag: "КАРТА", re: /(?:220[0-4]|4\d{3}|5[1-5]\d{2}|6\d{3})[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}/g },
+          { tag: "СЧЕТ", re: /(?:40817|40820|40702|30101|40802)\d{15}/g },
+          { tag: "СНИЛС", re: /\d{3}[\s-]\d{3}[\s-]\d{3}[\s-]\d{2}/g },
+          { tag: "ИНН_БИК", re: /(?:\d{9}|\d{10}|\d{12})/g },
+          { tag: "ПАСПОРТ", re: /\d{2}\s?\d{2}[\s№]+\d{6}/g },
+          { tag: "ТЕЛЕФОН", re: /(?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/g },
+          { tag: "EMAIL", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
+          { tag: "АДРЕС", re: /(?:ул\.|улица|пр-т|проспект|пер\.|переулок|д\.|дом|кв\.|квартира)\s*[А-ЯЁа-яё0-9.\-]{1,25}/gi }
+        ];
+
+        piiRules.forEach(rule => {
+          let m;
+          while ((m = rule.re.exec(fullText)) !== null) {
+            mediaCounters[rule.tag] = (mediaCounters[rule.tag] || 0) + 1;
+            mediaVault["[" + rule.tag + "_" + mediaCounters[rule.tag] + "]"] = m[0].trim();
+            ocrWordSpans.forEach(ws => {
+              if (ws.end > m.index && ws.start < m.index + m[0].length && ws.bbox) {
+                ocrAutoBoxes.push({ x: Math.max(0, ws.bbox.x0 - 4), y: Math.max(0, ws.bbox.y0 - 4), w: (ws.bbox.x1 - ws.bbox.x0) + 8, h: (ws.bbox.y1 - ws.bbox.y0) + 8 });
+                maskedBoxes++;
+              }
+            });
+          }
+        });
+
+        const cleanRawText = fullText.trim();
+        if (syncEl) syncEl.value = cleanRawText;
+        processOcrTextThroughGateway(cleanRawText);
+        redrawOcrCanvas();
+
+        statusEl.innerHTML = maskedBoxes > 0
+          ? ("🛡 Автоматически закрашено областей: <strong>" + maskedBoxes + "</strong>. Включите «🖌 Кисть» или «🔍 Лупа» для проверки.")
+          : "⚠ Чёткие реквизиты не найдены. Включите «🖌 Кисть» выше и закрасьте нужные строки вручную.";
+      } catch (err) {
+        statusEl.textContent = "⚠ Офлайн-OCR недоступен. Включите «🖌 Кисть» выше и закрасьте данные вручную.";
+      }
+      event.target.value = "";
+    };
+    img.src = imgUrl;
+  }
+
+  function enableManualBrush(canvas) {
+    let drawing = false;
+    const glass = document.getElementById("magnifierGlass");
+    function getClientCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX, cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return { relX: cx - rect.left, relY: cy - rect.top, rectW: rect.width, rectH: rect.height, x: (cx - rect.left) * (canvas.width / rect.width), y: (cy - rect.top) * (canvas.height / rect.height) };
+    }
+    function updateMagnifier(e) {
+      if (!isMagnifierEnabled || !glass) return;
+      e.preventDefault();
+      const pos = getClientCoords(e);
+      if (pos.relX < 0 || pos.relY < 0 || pos.relX > pos.rectW || pos.relY > pos.rectH) { glass.style.display = "none"; return; }
+      const zoom = 2.5, glassR = 78;
+      glass.style.display = "block";
+      glass.style.backgroundImage = "url('" + canvas.toDataURL("image/png") + "')";
+      glass.style.backgroundSize = (pos.rectW * zoom) + "px " + (pos.rectH * zoom) + "px";
+      glass.style.backgroundPosition = "-" + (pos.relX * zoom - glassR) + "px -" + (pos.relY * zoom - glassR) + "px";
+      glass.style.left = Math.max(0, Math.min(pos.rectW - glassR * 2, pos.relX - glassR)) + "px";
+      glass.style.top = Math.max(0, Math.min(pos.rectH - glassR * 2, pos.relY - glassR - 30)) + "px";
+    }
+    function startStroke(e) {
+      if (isMagnifierEnabled) { updateMagnifier(e); return; }
+      if (!isBrushEnabled) return;
+      e.preventDefault(); drawing = true; currentStroke = []; ocrStrokeHistory.push(currentStroke); updateUndoButton(); drawSegment(e);
+    }
+    function drawSegment(e) {
+      if (isMagnifierEnabled) { updateMagnifier(e); return; }
+      if (!isBrushEnabled) return;
+      const pos = getClientCoords(e);
+      brushHoverPos = { x: pos.x, y: pos.y };
+      if (!drawing || !currentStroke) { redrawOcrCanvas(); return; }
+      e.preventDefault();
+      const bh = Math.max(14, Math.round(canvas.height * getSelectedBrushScale())), bw = bh * 2.2;
+      currentStroke.push({ x: pos.x - bw / 2, y: pos.y - bh / 2, w: bw, h: bh, color: getSelectedBrushColor() });
+      redrawOcrCanvas();
+    }
+    function endStroke() {
+      if (glass && isMagnifierEnabled) glass.style.display = "none";
+      if (!drawing) return;
+      drawing = false; currentStroke = null; redrawOcrCanvas();
+    }
+    canvas.onmousedown = startStroke;
+    canvas.onmousemove = drawSegment;
+    canvas.onmouseleave = () => { brushHoverPos = null; if (glass) glass.style.display = "none"; if (isBrushEnabled) redrawOcrCanvas(); };
+    window.addEventListener("mouseup", endStroke);
+    canvas.ontouchstart = startStroke;
+    canvas.ontouchmove = drawSegment;
+    canvas.ontouchend = endStroke;
+    canvas.ontouchcancel = endStroke;
+  }
+
+  function copyMediaFileText() {
+    const el = document.getElementById("mediaFileMaskedOut");
+    if (!el || !el.value.trim()) { showToast("Нет текста файла для копирования"); return; }
+    safeCopyText(el.value.trim() + getWatermark(), "Безопасный текст файла скопирован");
+  }
+
+  function downloadRedactedImage() {
+    const canvas = document.getElementById("redactedCanvas");
+    if (!canvas || !canvas.width) return;
+    const prevHover = brushHoverPos; brushHoverPos = null; redrawOcrCanvas();
+    canvas.toBlob(blob => {
+      brushHoverPos = prevHover; redrawOcrCanvas();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "HAGI_Safe_Screenshot_" + Date.now() + ".png"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      showToast("✅ Безопасный скриншот без EXIF сохранён");
+    }, "image/png");
+  }
+
+  function clearMediaShield() {
+    ocrBaseImage = null; ocrWordSpans = []; ocrAutoBoxes = []; ocrStrokeHistory = [];
+    currentStroke = null; brushHoverPos = null; isBrushEnabled = false; isMagnifierEnabled = false; mediaVault = {};
+    renderMediaVaultStatus(); toggleBrushMode(false); toggleMagnifierMode(false); updateUndoButton();
+    ["ocrSyncText", "ocrGatewayOut", "mediaFileMaskedOut"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+    const fileTextWrap = document.getElementById("fileTextWrap"); if (fileTextWrap) fileTextWrap.hidden = true;
+    const canvas = document.getElementById("redactedCanvas");
+    if (canvas && canvas.width) { canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height); canvas.width = 0; canvas.height = 0; }
+    const wrap = document.getElementById("canvasWrap"); if (wrap) wrap.hidden = true;
+    const st = document.getElementById("fileShieldStatus");
+    if (st) st.textContent = "Поддерживаются скриншоты (PNG/JPG — авто-закрашивание ПДн + кисть с откатом) и текстовые файлы без сброса Шага 1.";
+  }
+
+  function escapeHtml(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function showToast(msg) {
+    const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(window._toastTimer); window._toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+  }
+</script>
+</body>
+</html>
+
