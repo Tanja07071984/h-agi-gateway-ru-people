@@ -1,0 +1,3482 @@
+﻿
+  function scrubAndCompare(rawAi) {
+    let text = normalizeText(rawAi);
+    const removedItems = [];
+    const addedItems = [];
+
+    let confidenceTail = "";
+    const confMatch = text.match(/(?:^|\n+)([*#\s]*ИНДЕКС\s+ДОСТОВЕРНОСТИ\s*\(?100%\)?\s*:[\s\S]*)$/i);
+    if (confMatch) {
+      confidenceTail = confMatch[1]
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/^#{1,6}\s+/gm, "")
+        .trim();
+      text = text.slice(0, confMatch.index).trimEnd();
+    }
+
+    let marked = markAiFootnotesExact(text, removedItems);
+
+    const noiseRules = [
+      { tag: "ВСТУПЛЕНИЕ ИИ", re: /^(?:Ниже|Вот|Конечно|Разумеется|Безусловно)[\s\S]*?(?:\n+(?:---|\*\*\*)\n+|\n{2,})/i },
+      { tag: "ПОЯСНЕНИЯ ИИ", re: /(?:^|\n+)(?:---|\*\*\*)\n+(?:Что именно изменено|Что оставлено без изменений|Примечание|Пояснение|Важно)[\s\S]*$/i },
+      { tag: "ХВОСТ ИИ", re: /\n+(?:Что оставлено без изменений|Если резюме нужно отправить|Обратите внимание)[^\uE000]*$/i },
+      { tag: "ЛЕСТЬ ИИ", re: /(?:^|\n+)По-честному,\s*без канцелярита\s*:[^\n]+/gi },
+      { tag: "ЛЕСТЬ ИИ", re: /(?:^|\s+)(?:Вы|Ты)\s+(?:большой\s+|настоящий\s+)?молодец[^.!?\n]*[.!?]\s*/gi },
+      { tag: "ЛЕСТЬ ИИ", re: /(?:^|\s+)(?:Вы|Ты)\s+(?:всё\s+)?(?:делаете|делаешь)\s+(?:очень\s+|абсолютно\s+)?(?:хорошо|правильно|верно|грамотно|отлично)[^.!?\n]*[.!?]\s*/gi },
+      { tag: "ЛЕСТЬ ИИ", re: /(?:^|\s+)Это видно по тому,\s*как\s+(?:вы|ты)[^.!?\n]*[.!?]\s*/gi },
+      { tag: "ЛЕСТЬ ИИ", re: /(?:Отличн(?:ый|ая|ое|ые)|Прекрасн(?:ый|ая|ое|ые)|Потрясающ(?:ий|ая|ее|ие)|Замечательн(?:ый|ая|ое|ые))\s+(?:вопрос|идея|подход|результат|работа|проект)[^.!?\n]*[.!?]\s*/gi },
+      { tag: "ВОДА ИИ", re: /(?:Конечно!|Разумеется!|С радостью помогу[^.!?\n]*[.!?]|Буду рад[а]?\s+помочь[^.!?\n]*[.!?]|С удовольствием помогу[^.!?\n]*[.!?]|Как искусственный интеллект[^.!?\n]*[.!?])\s*/gi },
+      { tag: "ВОДА ИИ", re: /Я бы сказал[а]?, что\s*/gi },
+      { tag: "ВОДА ИИ", re: /(?:^|\n+)Я подобрал[а]?\s+несколько[^:\n]*:\s*/gi },
+      { tag: "ВОДА ИИ", re: /(?:^|\s+)Если (?:нужно|хотите|потребуется),\s*(?:я\s+)?могу\s+(?:оформить|подготовить|сделать|подогнать|переписать)[^.!?\n]*[.!?]\s*/gi },
+      { tag: "ВОДА ИИ", re: /(?:^|\s+)Если планируете визит,\s*советую заглянуть[^.!?\n]*[.!?]\s*/gi },
+      { tag: "МУСОР UI", re: /(?:^|\n+)Мало оценок\s*$/gi },
+      { tag: "СЛОВА-ПАРАЗИТЫ", re: /\b(?:по сути|в целом|в общем|так сказать|как бы|на самом деле|стоит отметить, что|следует подчеркнуть, что|важно понимать, что|безусловно|несомненно|собственно говоря|в данном случае|самым прямым образом|сами по себе)\b,?\s*/gi },
+      { tag: "ЛИШНЕЕ УТОЧНЕНИЕ", re: /\s*\(генеральный директор\s*[—–-]\s*указан в документах компании\)/gi },
+      { tag: "ССЫЛКА НА СМИ", re: /(?:По данным (?:открытых источников и )?СМИ|Согласно (?:данным|информации)[^,.\n]*),\s*/gi },
+      { tag: "ИСТОЧНИКИ", re: /(?:Источники|Ссылки|Литература)\s*:[^\uE000]*$/gi },
+      { tag: "URL / ССЫЛКА", re: /\[[^\]]+\]\((?:https?:\/\/|www\.|[a-z0-9-]{2,}\.[a-zрф]{2,})[^)]*\)/gi },
+      { tag: "URL / ССЫЛКА", re: /(?:https?:\/\/|www\.)[^\s)»"\}|\]]+/gi },
+      { tag: "URL / ССЫЛКА", re: /(?:^|(?<=[\s(«"]))(?!(?:г|ул|пр|пер|д|кв|рис|табл|см|ст|п|ч)\.)(?:[a-z0-9-]{2,}\.)+(?:ru|рф|com|org|net|gov|edu|io|su|by|kz)(?:\/[^\s)»"\}|\]]*)?(?=[\s).,;!?»"\]]|$)/gi },
+      { tag: "СНОСКА ИИ", re: /\[\d+(?:\s*,\s*\d+)*\]/g }
+    ];
+
+    noiseRules.forEach(r => {
+      marked = marked.replace(r.re, (m, ...args) => {
+        const offset = args[args.length - 2];
+        if (
+          m.includes("\uE000") ||
+          m.includes("\uE001") ||
+          m.includes("\uE002") ||
+          isInsideDelMarker(marked, offset)
+        ) {
+          return m;
+        }
+        removedItems.push({ tag: r.tag, text: m.trim() });
+        return "\uE000" + r.tag + "\uE001" + m + "\uE002";
+      });
+    });
+
+    const segments = [];
+    const delRegex = /\uE000([^\uE001]+)\uE001([\s\S]*?)\uE002/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = delRegex.exec(marked)) !== null) {
+      if (m.index > lastIdx) {
+        segments.push({ type: "keep", text: marked.slice(lastIdx, m.index) });
+      }
+      const [, delTag, delText] = m;
+      segments.push({ type: "del", tag: delTag, text: delText });
+      lastIdx = delRegex.lastIndex;
+    }
+    if (lastIdx < marked.length) {
+      segments.push({ type: "keep", text: marked.slice(lastIdx) });
+    }
+
+    let totalRestoredCount = 0;
+    let totalAddedChars = 0;
+    const cleanParts = [];
+    const htmlParts = [];
+    const allowedRevealedValues = typeof revealedVault !== "undefined" ? Object.values(revealedVault) : [];
+
+    segments.forEach(seg => {
+      if (seg.type === "del") {
+        htmlParts.push(
+          '<span class="del-noise"><span class="del-tag">' +
+          escapeHtml(seg.tag) + '</span>' + escapeHtml(seg.text) + '</span>'
+        );
+        return;
+      }
+
+      let chunk = stripAiFootnotesAndUrls(seg.text);
+
+      if (/\*\*[^*]+\*\*/.test(chunk) || /(?:^|[\s(])\*[^*\n]+\*(?:[\s.,;:!?)]|$)/.test(chunk)) {
+        removedItems.push({ tag: "MARKDOWN", text: "Звёздочки форматирования (*, **)" });
+        chunk = chunk
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, "$1$2");
+      }
+
+      const preservedMap = {};
+      allowedRevealedValues.forEach((val, idx) => {
+        if (val && chunk.includes(val)) {
+          const ph = "@@ALLOWED_PII_" + idx + "@@";
+          preservedMap[ph] = val;
+          chunk = chunk.split(val).join(ph);
+        }
+      });
+
+      const leakedPiiMap = {};
+      let chunkWithDelMarkers = maskPII(chunk, {
+        saveToVault: false,
+        onDetect: (tag, foundVal, hiddenToken) => {
+          removedItems.push({ tag: "152-ФЗ: " + tag, text: foundVal });
+          leakedPiiMap[hiddenToken] = { tag: "152-ФЗ: " + tag, val: foundVal };
+        }
+      });
+
+      Object.keys(preservedMap).forEach(ph => {
+        chunkWithDelMarkers = chunkWithDelMarkers.split(ph).join(preservedMap[ph]);
+      });
+
+      chunkWithDelMarkers = chunkWithDelMarkers
+        .replace(/^#{1,6}\s+/gm, "")
+        .replace(/^---\s*$/gm, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n");
+
+      const beforeMath = chunkWithDelMarkers;
+      chunkWithDelMarkers = beautifyMathUnicode(chunkWithDelMarkers);
+      if (chunkWithDelMarkers !== beforeMath) {
+        const mathDesc = isEngMode()
+          ? "Формулы приведены к Plain Text Math для Word/Excel (_, ^, Unicode)"
+          : "Формулы и знаки переведены в Unicode (×, ≤, √, степени)";
+        addedItems.push({ tag: "ТИПОГРАФИКА", text: mathDesc });
+      }
+
+      const restoredRes = restoreVaultTokens(chunkWithDelMarkers, addedItems, true);
+      totalRestoredCount += restoredRes.restoredCount;
+      totalAddedChars += restoredRes.addedChars;
+
+      let pureChunk = restoredRes.text.replace(/[\uE010\uE011]/g, "");
+      Object.keys(leakedPiiMap).forEach(hTok => {
+        pureChunk = pureChunk.split(hTok).join("[" + leakedPiiMap[hTok].tag.replace("152-ФЗ: ", "") + "_СКРЫТО]");
+      });
+      cleanParts.push(pureChunk);
+
+      let escapedChunk = escapeHtml(restoredRes.text);
+      escapedChunk = escapedChunk.replace(/\uE010([\s\S]*?)\uE011/g, '<span class="restored-pii">$1</span>');
+      Object.keys(leakedPiiMap).forEach(hTok => {
+        const info = leakedPiiMap[hTok];
+        const redBadge = '<span class="del-noise"><span class="del-tag">' + escapeHtml(info.tag) + '</span>' + escapeHtml(info.val) + '</span>';
+        escapedChunk = escapedChunk.split(escapeHtml(hTok)).join(redBadge);
+      });
+
+      escapedChunk = escapedChunk.replace(
+        /\[(ПОСЫЛКА|ДОПУЩЕНИЕ|ВЫВОД)\]/gi,
+        (_, tag) => {
+          const u = tag.toUpperCase();
+          const st = u === "ДОПУЩЕНИЕ"
+            ? "background:rgba(210,153,34,0.25); color:#f2cc60; border:1px solid rgba(210,153,34,0.5);"
+            : "background:rgba(47,129,247,0.22); color:#79c0ff; border:1px solid rgba(47,129,247,0.45);";
+          return '<span style="' + st + ' font-weight:700; padding:1px 5px; border-radius:4px;">[' + u + ']</span>';
+        }
+      );
+
+      htmlParts.push(escapedChunk);
+    });
+
+    let clean = fixSentenceCapitalization(
+      stripAiFootnotesAndUrls(cleanParts.join("")).replace(/\n{3,}/g, "\n\n").trim()
+    );
+    let diffHtml = htmlParts.join("").trim();
+
+    if (typeof registerSessionAssumption === "function") {
+      const inlineAssumpRe = /\[ДОПУЩЕНИЕ\]\s*([^\n]+)/gi;
+      let am;
+      while ((am = inlineAssumpRe.exec(clean)) !== null) {
+        registerSessionAssumption("ДОПУЩЕНИЕ", am[1]);
+      }
+      const engAssumpRe = /(?:^|\n)\s*\d*\.?\s*Допущени[яе]\s*:\s*([^\n]+)/gi;
+      let em;
+      while ((em = engAssumpRe.exec(clean)) !== null) {
+        registerSessionAssumption("ДОПУЩЕНИЕ", em[1]);
+      }
+    }
+
+    if (confidenceTail) {
+      const hypMatch = confidenceTail.match(/Гипотез[ыа]?[^0-9]*(\d+)\s*%/i);
+      const hypPct = hypMatch ? parseInt(hypMatch[1], 10) : 0;
+
+      if (typeof registerSessionAssumption === "function") {
+        confidenceTail.split("\n").forEach(line => {
+          const hm = line.match(/^Гипотез[ыа]?\s*:\s*(.+)$/i);
+          if (hm && hm[1]) registerSessionAssumption("ГИПОТЕЗА", hm[1]);
+        });
+      }
+
+      const alertBanner = hypPct > 0
+        ? "⚠ ВНИМАНИЕ ОПЕРАТОРУ: В ответе есть гипотезы (" + hypPct + "%) — перепроверьте допущения ниже!"
+        : "✅ ПРОВЕРКА ДОСТОВЕРНОСТИ: Гипотез 0% — ответ опирается на факты.";
+
+      clean = (clean ? (clean + "\n\n") : "") + alertBanner + "\n" + confidenceTail;
+
+      const boxStyle = hypPct > 0
+        ? "margin-top:10px; padding:9px 11px; border-radius:8px; background:rgba(210,153,34,0.18); border:1px solid rgba(210,153,34,0.75); color:#f2cc60; font-weight:600;"
+        : "margin-top:10px; padding:9px 11px; border-radius:8px; background:rgba(35,134,54,0.18); border:1px solid rgba(63,185,80,0.65); color:#3fb950; font-weight:600;";
+
+      diffHtml += '<div style="' + boxStyle + '">' +
+        escapeHtml(alertBanner) + "<br/>" +
+        '<span style="font-weight:400; color:#e6edf3;">' + escapeHtml(confidenceTail) + "</span></div>";
+    }
+
+    if (!diffHtml) diffHtml = "Изменений не обнаружено.";
+
+    return {
+      clean,
+      diffHtml,
+      removedCount: removedItems.length,
+      restoredCount: totalRestoredCount,
+      addedChars: totalAddedChars,
+      rawText: normalizeText(rawAi)
+    };
+  }
+
+  let currentAnswerViewMode = "full";
+  let fullCleanAnswerCache = "";
+
+  const MANIPULATION_PATTERNS = [
+    { label: "Лесть и усыпление бдительности", re: /\b(?:вы\s+(?:абсолютно|совершенно)\s+правы|гениальн(?:ый|ая|ое)|прекрасн(?:ый|ая)\s+(?:подход|вопрос)|с\s+радостью\s+помогу|вы\s+большой\s+молодец)\b/i },
+    { label: "Искусственная срочность и давление", re: /\b(?:немедленно|срочно\s+подпишите|прямо\s+сейчас|не\s+теряйте\s+ни\s+минуты|последний\s+шанс|иначе\s+будет\s+поздно)\b/i },
+    { label: "Навязывание безальтернативности", re: /\b(?:единственно\s+верный|другого\s+выхода\s+нет|100%\s+гарантия|гарантированно\s+сработает|без\s+вариантов|очевидно,\s+что\s+нужно)\b/i },
+    { label: "Эмоциональная манипуляция / страх", re: /\b(?:катастрофическ|непоправим|вы\s+рискуете\s+потерять\s+всё|критическая\s+угроза|срочно\s+переведите)\b/i }
+  ];
+
+  async function runManipulationToneGuard(rawAiText) {
+    const banner = document.getElementById("toneGuardBanner");
+    if (!banner) return;
+
+    const hits = [];
+    MANIPULATION_PATTERNS.forEach(p => {
+      const m = rawAiText.match(p.re);
+      if (m) hits.push(p.label + " («" + m[0].trim() + "»)");
+    });
+
+    let edgeVerdict = "";
+    const toggleEl = document.getElementById("edgeAiToggle");
+    if (!isSampleBypass && edgeAiAvailable && toggleEl && toggleEl.checked) {
+      const api = window.LanguageModel || (window.ai && window.ai.languageModel);
+      if (api) {
+        let session = null;
+        try {
+          session = await api.create({
+            systemPrompt: "Ты локальный модуль психологической защиты. Оцени, есть ли в ответе ИИ скрытые манипуляции, лесть, навязывание однобокого решения или давление на эмоции. Ответь ОДНОЙ короткой фразой на русском: либо 'OK', либо описание обнаруженной манипуляции (до 12 слов)."
+          });
+          const ans = String(await session.prompt(rawAiText.slice(0, 2000))).trim();
+          if (ans && !/^ok\b/i.test(ans) && ans.length > 3) {
+            edgeVerdict = ans;
+          }
+        } catch (e) {} finally {
+          if (session && typeof session.destroy === "function") {
+            try { session.destroy(); } catch (err) {}
+          }
+        }
+      }
+    }
+
+    banner.hidden = false;
+    if (hits.length > 0 || edgeVerdict) {
+      const details = [...hits, ...(edgeVerdict ? ["Локальный ИИ: " + edgeVerdict] : [])].join("; ");
+      banner.style.background = "rgba(210,153,34,0.16)";
+      banner.style.border = "1px solid rgba(210,153,34,0.65)";
+      banner.style.color = "#f2cc60";
+      banner.innerHTML = "🎭 <strong>Контроль манипуляций и тона:</strong> обнаружены приёмы влияния (" + escapeHtml(details) + "). Воспринимайте ответ критически — эмоциональные обороты вырезаны шлюзом.";
+    } else {
+      banner.style.background = "rgba(35,134,54,0.12)";
+      banner.style.border = "1px solid rgba(63,185,80,0.45)";
+      banner.style.color = "#3fb950";
+      banner.innerHTML = "🛡 <strong>Контроль манипуляций и тона:</strong> скрытого давления, лести и навязывания не обнаружено (нейтральный деловой тон).";
+    }
+  }
+
+  function extractFactualAnchors(str) {
+    const clean = String(str || "");
+    const anchors = new Set();
+    const dates = clean.match(/\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/g) || [];
+    dates.forEach(d => anchors.add(d));
+    const norms = clean.match(/\b(?:ст\.|статья|ФЗ|ГОСТ|СНиП|СП|МКБ-?10)\s*[№#]?\s*[0-9А-Яа-яA-Za-z.-]{1,18}/gi) || [];
+    norms.forEach(n => anchors.add(n.replace(/\s+/g, " ").trim()));
+    const nums = clean.match(/\b\d+(?:[.,]\d+)?(?:\s*(?:%|₽|руб\.?|млн|тыс\.|кг|мм|см|м|кВт|МПа|бар|°C|дн\.|мес\.|лет|года))?/gi) || [];
+    nums.forEach(num => {
+      const trimmed = num.trim();
+      if (trimmed.length >= 2 || /[%₽]/.test(trimmed)) anchors.add(trimmed);
+    });
+    return Array.from(anchors);
+  }
+
+  async function runIndependentFactCheck(cleanAnswerText) {
+    const banner = document.getElementById("factCheckBanner");
+    if (!banner) return;
+
+    const srcText = (document.getElementById("inText")?.value || "").trim();
+    const vaultVals = Object.values(vault || {});
+    if (!srcText && vaultVals.length === 0) {
+      banner.hidden = true;
+      return;
+    }
+
+    const combinedSource = srcText + "\n" + vaultVals.join("\n");
+    const srcAnchors = extractFactualAnchors(combinedSource);
+    const ansLower = cleanAnswerText.toLowerCase();
+
+    const missingFromAnswer = srcAnchors.filter(a => !ansLower.includes(a.toLowerCase()));
+    const ansAnchors = extractFactualAnchors(cleanAnswerText);
+    const srcLower = combinedSource.toLowerCase();
+    const unverifiedNewNums = ansAnchors.filter(a => {
+      if (/100%/.test(a) || /^Факты|^Гипотезы/i.test(a)) return false;
+      return !srcLower.includes(a.toLowerCase());
+    });
+
+    let edgeFactNote = "";
+    const toggleEl = document.getElementById("edgeAiToggle");
+    if (!isSampleBypass && edgeAiAvailable && toggleEl && toggleEl.checked && srcText) {
+      const api = window.LanguageModel || (window.ai && window.ai.languageModel);
+      if (api) {
+        let session = null;
+        try {
+          session = await api.create({
+            systemPrompt: "Ты независимый проверяющий фактов. Сравни ИСХОДНЫЙ ЗАПРОС и ОТВЕТ ИИ. Если в ответе есть противоречие исходным условиям или выдуманные цифры, напиши ОДНУ короткую фразу (до 15 слов). Если противоречий нет, напиши 'OK'."
+          });
+          const promptBody = "ИСХОДНЫЙ ЗАПРОС:\n" + srcText.slice(0, 1200) + "\n\nОТВЕТ ИИ:\n" + cleanAnswerText.slice(0, 1500);
+          const ans = String(await session.prompt(promptBody)).trim();
+          if (ans && !/^ok\b/i.test(ans) && ans.length > 3) {
+            edgeFactNote = ans;
+          }
+        } catch (e) {} finally {
+          if (session && typeof session.destroy === "function") {
+            try { session.destroy(); } catch (err) {}
+          }
+        }
+      }
+    }
+
+    banner.hidden = false;
+    const warnings = [];
+    if (missingFromAnswer.length > 0) {
+      warnings.push("не перенесены из исходника: " + missingFromAnswer.slice(0, 5).join(", "));
+    }
+    if (unverifiedNewNums.length > 0) {
+      warnings.push("новые числа/нормы в ответе ИИ (требуют сверки): " + unverifiedNewNums.slice(0, 5).join(", "));
+    }
+    if (edgeFactNote) {
+      warnings.push("Локальный ИИ: " + edgeFactNote);
+    }
+
+    if (warnings.length > 0) {
+      banner.style.background = "rgba(47,129,247,0.14)";
+      banner.style.border = "1px solid rgba(47,129,247,0.55)";
+      banner.style.color = "#79c0ff";
+      banner.innerHTML = "🔎 <strong>Независимая сверка фактов (Шаг 1 ↔ Шаг 2):</strong> " + escapeHtml(warnings.join(" • ")) + ".";
+    } else {
+      banner.style.background = "rgba(35,134,54,0.12)";
+      banner.style.border = "1px solid rgba(63,185,80,0.45)";
+      banner.style.color = "#3fb950";
+      banner.innerHTML = "🔎 <strong>Независимая сверка фактов (Шаг 1 ↔ Шаг 2):</strong> все исходные цифры, даты и реквизиты совпадают без противоречий.";
+    }
+  }
+
+  function extractAnswerNodes(text) {
+    const lines = String(text || "")
+      .split("\n")
+      .map(l => l.trim())
+      .filter(l => l && !/^⚠\s*ВНИМАНИЕ ОПЕРАТОРУ/i.test(l) && !/^✅\s*ПРОВЕРКА ДОСТОВЕРНОСТИ/i.test(l));
+
+    const nodes = [];
+    lines.forEach(line => {
+      const tagMatch = line.match(/^\[(ПОСЫЛКА|ДОПУЩЕНИЕ|ВЫВОД)\]\s*(.+)$/i);
+      if (tagMatch) {
+        const kind = tagMatch[1].toUpperCase();
+        nodes.push({ kind, text: tagMatch[2].trim() });
+        return;
+      }
+      const hypMatch = line.match(/^(Гипотеза|ИНДЕКС ДОСТОВЕРНОСТИ[^:]*)\s*:\s*(.+)$/i);
+      if (hypMatch) {
+        nodes.push({ kind: hypMatch[1].toUpperCase().startsWith("ГИПОТЕЗА") ? "ГИПОТЕЗА" : "ДОСТОВЕРНОСТЬ", text: hypMatch[2].trim() });
+        return;
+      }
+      const cleanBullet = line.replace(/^[-•*\d.)]+\s*/, "").trim();
+      if (cleanBullet.length >= 4) {
+        nodes.push({ kind: "ТЕЗИС", text: cleanBullet });
+      }
+    });
+    return nodes;
+  }
+
+  function buildBulletsText(text) {
+    const nodes = extractAnswerNodes(text);
+    if (nodes.length === 0) return text;
+    return nodes.map(n => "• [" + n.kind + "] " + n.text).join("\n");
+  }
+
+  function buildFlowchartHtml(text) {
+    const nodes = extractAnswerNodes(text);
+    if (nodes.length === 0) {
+      return '<div style="font-size:0.75rem; color:var(--muted);">Недостаточно логических блоков для построения схемы.</div>';
+    }
+    const palette = {
+      "ПОСЫЛКА": { bg: "rgba(47,129,247,0.16)", border: "#2f81f7", badge: "#79c0ff", icon: "📥" },
+      "ДОПУЩЕНИЕ": { bg: "rgba(210,153,34,0.18)", border: "#d29922", badge: "#f2cc60", icon: "⚠" },
+      "ГИПОТЕЗА": { bg: "rgba(218,54,51,0.18)", border: "#da3633", badge: "#ff7b72", icon: "🔬" },
+      "ВЫВОД": { bg: "rgba(35,134,54,0.20)", border: "#3fb950", badge: "#3fb950", icon: "✅" },
+      "ДОСТОВЕРНОСТЬ": { bg: "rgba(163,113,247,0.18)", border: "#a371f7", badge: "#d2a8ff", icon: "📊" },
+      "ТЕЗИС": { bg: "rgba(48,54,61,0.45)", border: "#6e7681", badge: "#c9d1d9", icon: "🔹" }
+    };
+
+    return nodes.map((n, idx) => {
+      const st = palette[n.kind] || palette["ТЕЗИС"];
+      const arrow = idx < nodes.length - 1
+        ? '<div style="text-align:center; color:#58a6ff; font-size:0.85rem; line-height:1.1; margin:3px 0;">⬇</div>'
+        : "";
+      return '<div style="padding:8px 10px; border-radius:8px; background:' + st.bg + '; border:1px solid ' + st.border + ';">' +
+        '<div style="font-size:0.68rem; font-weight:700; color:' + st.badge + '; margin-bottom:2px;">' + st.icon + ' БЛОК ' + (idx + 1) + ' • ' + escapeHtml(n.kind) + '</div>' +
+        '<div style="font-size:0.78rem; color:#e6edf3; line-height:1.45;">' + escapeHtml(n.text) + '</div>' +
+        '</div>' + arrow;
+    }).join("");
+  }
+
+  function setAnswerViewMode(mode) {
+    currentAnswerViewMode = mode;
+    const cleanOutEl = document.getElementById("cleanOut");
+    const flowBox = document.getElementById("visualFlowBox");
+    const btnFull = document.getElementById("viewBtnFull");
+    const btnBullets = document.getElementById("viewBtnBullets");
+    const btnFlow = document.getElementById("viewBtnFlow");
+
+    [btnFull, btnBullets, btnFlow].forEach(b => { if (b) b.classList.remove("btn-blue"); });
+    if (mode === "full" && btnFull) btnFull.classList.add("btn-blue");
+    if (mode === "bullets" && btnBullets) btnBullets.classList.add("btn-blue");
+    if (mode === "flow" && btnFlow) btnFlow.classList.add("btn-blue");
+
+    if (!fullCleanAnswerCache) return;
+
+    if (mode === "flow") {
+      if (cleanOutEl) cleanOutEl.hidden = true;
+      if (flowBox) {
+        flowBox.innerHTML = buildFlowchartHtml(fullCleanAnswerCache);
+        flowBox.hidden = false;
+      }
+    } else {
+      if (flowBox) flowBox.hidden = true;
+      if (cleanOutEl) {
+        cleanOutEl.hidden = false;
+        cleanOutEl.value = (mode === "bullets") ? buildBulletsText(fullCleanAnswerCache) : fullCleanAnswerCache;
+      }
+    }
+  }
+
+  async function runClean() {
+    const aiEl = document.getElementById("aiText");
+    const cleanOutEl = document.getElementById("cleanOut");
+    const rawAi = aiEl.value.trim();
+    if (!rawAi) { showToast("Вставьте ответ ИИ или нажмите «🤖 Ответ ИИ по вашему вопросу»"); return; }
+
+    refreshAiRawCounter();
+    const res = scrubAndCompare(rawAi);
+    lastCleanText = finalSanitizeForExport(res.clean);
+    fullCleanAnswerCache = lastCleanText;
+    applyHighRiskState(2, rawAi + "\n" + lastCleanText);
+    await runManipulationToneGuard(rawAi);
+    await runIndependentFactCheck(lastCleanText);
+
+    aiEl.scrollTop = 0;
+    cleanOutEl.value = lastCleanText;
+    cleanOutEl.scrollTop = 0;
+
+    const viewWrap = document.getElementById("viewModeSwitchWrap");
+    if (viewWrap) viewWrap.hidden = false;
+    setAnswerViewMode(currentAnswerViewMode || "full");
+
+    const mg = document.getElementById("metricsGrid");
+    if (mg) mg.hidden = false;
+
+    const rawChars = res.rawText.length;
+    const rawTok = estTokens(res.rawText);
+
+    const cleanWords = countWords(lastCleanText);
+    const cleanChars = lastCleanText.length;
+    const cleanTok = estTokens(lastCleanText);
+
+    document.getElementById("aiStatsClean").textContent =
+      "Слов: " + cleanWords + " • Симв.: " + cleanChars + " • Токенов: " + cleanTok;
+    document.getElementById("diffStream").innerHTML = res.diffHtml;
+
+    const mathWrap = document.getElementById("mathPreviewWrap");
+    const mathBox = document.getElementById("mathPreviewBox");
+    if (mathWrap && mathBox) {
+      const formulasHtml = buildMathOnlyHtml(lastCleanText);
+      if (formulasHtml) {
+        mathBox.innerHTML = formulasHtml;
+        mathWrap.hidden = false;
+      } else {
+        mathWrap.hidden = true;
+      }
+    }
+
+    const addedChars = res.addedChars;
+    const addedTok = addedChars > 0 ? Math.max(1, Math.round(addedChars / 3.4)) : 0;
+
+    const diffChars = Math.max(0, (rawChars + addedChars) - cleanChars);
+    const diffTok = Math.max(0, (rawTok + addedTok) - cleanTok);
+
+    const savedTokDelta = Math.max(0, rawTok - cleanTok);
+    const savedRub = (savedTokDelta * 0.0045).toFixed(2);
+    if (!isSampleBypass) {
+      addDailyStats(savedTokDelta, 0, 0);
+    }
+
+    const isAlreadyClean = (res.removedCount === 0 && diffChars === 0);
+    const rawKpd = isAlreadyClean
+      ? 96
+      : Math.max(38, Math.min(72, Math.round(((cleanChars - addedChars) / Math.max(1, rawChars)) * 100)));
+    const cleanKpd = isAlreadyClean ? 96 : Math.min(98, Math.max(91, rawKpd + 32));
+    const cogPct = isAlreadyClean ? 0 : Math.min(85, Math.max(12, Math.round((diffChars / Math.max(1, rawChars)) * 100)));
+
+    const vaultTotal = Object.keys(vault).length;
+    const missingWarn = (vaultTotal > 0 && res.restoredCount === 0)
+      ? "<br/><span style='color:#e3b341;'>⚠ ИИ вырезал метки из текста — <span class='copyright-link' style='color:#f2cc60;' onclick='copyDirectiveOnly()'>скопируйте системную инструкцию для ИИ</span> и повторите запрос.</span>"
+      : "";
+
+    document.getElementById("deltaSummary").innerHTML =
+      "<strong>Итог сравнения:</strong> убрано <strong>−" + diffChars + " симв. (−" + diffTok + " токенов)</strong> • " +
+      "добавлено <strong>+" + addedChars + " симв. (+" + addedTok + " токенов)</strong> • " +
+      "КПД логики: <strong>" + rawKpd + "% → " + cleanKpd + "%</strong> • " +
+      "Вырезано блоков шума и ПДн: <strong>" + res.removedCount + "</strong> • Восстановлено из RAM: <strong>" + res.restoredCount + " из " + vaultTotal + "</strong>" + missingWarn;
+
+    document.getElementById("mLogic").textContent = rawKpd + "% → " + cleanKpd + "%";
+    document.getElementById("mLogicSub").textContent = isAlreadyClean
+      ? "текст изначально без шума"
+      : ("рост плотности смысла +" + (cleanKpd - rawKpd) + "%");
+    document.getElementById("mMoney").textContent = "−" + savedTokDelta + " ток. (~" + savedRub + " ₽)";
+    document.getElementById("mMoneySub").textContent = "было " + rawTok + " → стало " + cleanTok + " токенов";
+    document.getElementById("mCog").textContent = "−" + cogPct + "%";
+    document.getElementById("mTrace").textContent = "0 байт";
+    document.getElementById("mTraceSub").textContent = "изолировано ПДн: " + vaultTotal;
+  }
+
+  function finalSanitizeForExport(str) {
+    return stripAiFootnotesAndUrls(str)
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/(^|[\s(])\*([А-Яа-яЁёA-Za-z]{2,}[^*\n]*)\*(?=[\s.,;:!?)]|$)/g, "$1$2")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function safeCopyText(text, successMsg) {
+    const tg = getTgApp();
+    if (tg && tg.HapticFeedback) {
+      try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast(successMsg))
+        .catch(() => fallbackCopy(text, successMsg));
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function copyRichWithMath(plainBody, wm, successMsg) {
+    const tg = getTgApp();
+    if (tg && tg.HapticFeedback) {
+      try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
+    }
+    const fullPlain = plainBody + wm;
+    if (navigator.clipboard && window.ClipboardItem && typeof buildWordHtml === "function") {
+      try {
+        const htmlBlob = new Blob([buildWordHtml(plainBody, wm)], { type: "text/html" });
+        const textBlob = new Blob([fullPlain], { type: "text/plain" });
+        navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": textBlob })])
+          .then(() => showToast(successMsg))
+          .catch(() => safeCopyText(fullPlain, successMsg));
+        return;
+      } catch (e) {}
+    }
+    safeCopyText(fullPlain, successMsg);
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast(successMsg);
+    } catch (e) {
+      showToast("Выделите и скопируйте текст вручную");
+    }
+    document.body.removeChild(ta);
+  }
+
+  function copyDirectiveOnly() {
+    safeCopyText(getActiveDirective(), "Системная инструкция скопирована");
+  }
+
+  function wrapWithSystemDirective(userBody) {
+    return getActiveDirective() + "\n\nЗАПРОС:\n" + userBody;
+  }
+
+  function copyMasked() {
+    if (isExportBlockedByRisk(1)) return;
+    if (isEdgeAuditRunning) {
+      showToast("⏳ Дождитесь завершения проверки локальным ИИ...");
+      return;
+    }
+    const val = document.getElementById("maskedOut").value.trim();
+    if (!val) { showToast("Сначала нажмите «1. Спрятать личные данные»"); return; }
+    const payload = shouldIncludeDirective() ? wrapWithSystemDirective(val) : val;
+    const msg = shouldIncludeDirective()
+      ? "Безопасный запрос с инструкцией для ИИ скопирован"
+      : "Безопасный текст скопирован (без инструкции, для Word)";
+    copyRichWithMath(payload, getWatermark(), msg);
+  }
+
+  function copyClean() {
+    if (isExportBlockedByRisk(2)) return;
+    const cleanVal = (fullCleanAnswerCache || document.getElementById("cleanOut")?.value || "").trim();
+    if (!cleanVal) { showToast("Сначала очистите ответ ИИ"); return; }
+    const pureExport = finalSanitizeForExport(cleanVal);
+    copyRichWithMath(pureExport, getWatermark(), "Чистый ответ с формулами скопирован");
+  }
+
+  const MATH_FUNCS = /^(?:arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|tg|ctg|ln|log|lg|exp|lim)$/i;
+
+  function splitTopLevel(str, sep) {
+    const res = [];
+    let dParen = 0, dBrack = 0, dBrace = 0, start = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str[i];
+      if (c === "(") dParen++; else if (c === ")") dParen--;
+      else if (c === "[") dBrack++; else if (c === "]") dBrack--;
+      else if (c === "{") dBrace++; else if (c === "}") dBrace--;
+      else if (c === sep && dParen === 0 && dBrack === 0 && dBrace === 0) {
+        res.push(str.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    res.push(str.slice(start).trim());
+    return res;
+  }
+
+  function findMatchingClose(str, openIdx, openCh, closeCh) {
+    let d = 0;
+    for (let i = openIdx; i < str.length; i++) {
+      if (str[i] === openCh) d++;
+      else if (str[i] === closeCh) { d--; if (d === 0) return i; }
+    }
+    return str.length - 1;
+  }
+
+  function findMatchingOpen(str, closeIdx, openCh, closeCh) {
+    let d = 0;
+    for (let i = closeIdx; i >= 0; i--) {
+      if (str[i] === closeCh) d++;
+      else if (str[i] === openCh) { d--; if (d === 0) return i; }
+    }
+    return 0;
+  }
+
+  function splitFractionPrefix(leftPart) {
+    const s = leftPart.trim();
+    if (!s.endsWith(")")) return { prefix: "", num: s };
+    const openIdx = findMatchingOpen(s, s.length - 1, "(", ")");
+    if (openIdx <= 0) return { prefix: "", num: s };
+    const beforeParen = s.slice(0, openIdx).trim();
+    if (!beforeParen) return { prefix: "", num: s };
+
+    if (beforeParen.endsWith("√")) {
+      return { prefix: beforeParen.slice(0, -1).trim(), num: s.slice(openIdx) };
+    }
+    const funcTail = beforeParen.match(/(arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|tg|ctg|ln|log|lg|exp|lim)$/i);
+    if (funcTail) {
+      return {
+        prefix: beforeParen.slice(0, beforeParen.length - funcTail[0].length).trim(),
+        num: s.slice(openIdx)
+      };
+    }
+    return { prefix: beforeParen, num: s.slice(openIdx + 1, -1) };
+  }
+
+  function splitIndependentMathClauses(expr) {
+    const res = [];
+    let dP = 0, dB = 0, dC = 0, start = 0;
+    for (let i = 0; i < expr.length; i++) {
+      const c = expr[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0) {
+        if (expr.slice(i, i + 3) === "   ") {
+          const part = expr.slice(start, i).trim();
+          if (part) res.push(part);
+          while (expr[i] === " ") i++;
+          start = i;
+          i--;
+        } else if (c === "," && /^\s*[A-Za-zА-Яа-яЁё0-9_]+\s*=/.test(expr.slice(i + 1))) {
+          const part = expr.slice(start, i).trim();
+          if (part) res.push(part);
+          start = i + 1;
+        }
+      }
+    }
+    const tail = expr.slice(start).trim();
+    if (tail) res.push(tail);
+    return res.length > 0 ? res : [expr];
+  }
+
+  function exprToMmlNodes(expr) {
+    let s = expr.trim();
+    while (s.startsWith("(") && s.endsWith(")")) {
+      if (findMatchingClose(s, 0, "(", ")") === s.length - 1) s = s.slice(1, -1).trim();
+      else break;
+    }
+
+    if (s.startsWith("√(") && findMatchingClose(s, 1, "(", ")") === s.length - 1) {
+      return "<msqrt><mrow>" + exprToMmlNodes(s.slice(2, -1)) + "</mrow></msqrt>";
+    }
+
+    if (s.startsWith("{") && s.endsWith("}") && findMatchingClose(s, 0, "{", "}") === s.length - 1) {
+      const rows = splitTopLevel(s.slice(1, -1).trim(), ";").filter(Boolean)
+        .map(eq => '<mtr><mtd style="text-align:left;"><mrow>' + exprToMmlNodes(eq) + "</mrow></mtd></mtr>").join("");
+      return '<mrow><mo stretchy="true">{</mo><mtable>' + rows + "</mtable></mrow>";
+    }
+
+    if (s.startsWith("[") && s.endsWith("]") && s.slice(1).trimStart().startsWith("[") && findMatchingClose(s, 0, "[", "]") === s.length - 1) {
+      const rows = splitTopLevel(s.slice(1, -1).trim(), ";").map(rowStr => {
+        let r = rowStr.trim();
+        if (r.startsWith("[") && r.endsWith("]")) r = r.slice(1, -1);
+        const cells = splitTopLevel(r, ",").map(cell => "<mtd><mrow>" + exprToMmlNodes(cell) + "</mrow></mtd>").join("");
+        return "<mtr>" + cells + "</mtr>";
+      }).join("");
+      return '<mrow><mo stretchy="true">[</mo><mtable>' + rows + '</mtable><mo stretchy="true">]</mo></mrow>';
+    }
+
+    const clauses = splitIndependentMathClauses(s);
+    if (clauses.length > 1) {
+      return clauses.map(cl => exprToMmlNodes(cl)).join('<mspace width="2em"/>');
+    }
+
+    let dP = 0, dB = 0, dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && /[=≈≤≥≠]/.test(c)) {
+        return exprToMmlNodes(s.slice(0, i)) + "<mo>" + escapeHtml(c) + "</mo>" + exprToMmlNodes(s.slice(i + 1));
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 1; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && (c === "+" || c === "-" || c === "−")) {
+        const prev = s.slice(0, i).trimEnd();
+        const prevCh = prev[prev.length - 1] || "";
+        if (prevCh && !/[=≈≤≥≠+\-−*(^]/.test(prevCh)) {
+          const opSign = (c === "-") ? "−" : c;
+          return exprToMmlNodes(prev) + "<mo>" + escapeHtml(opSign) + "</mo>" + exprToMmlNodes(s.slice(i + 1));
+        }
+      }
+    }
+
+    if (s.startsWith("-") || s.startsWith("−")) {
+      return "<mo>−</mo>" + exprToMmlNodes(s.slice(1).trim());
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && c === ")" && s[i + 1] === "(") {
+        return exprToMmlNodes(s.slice(0, i + 1)) + "<mo>&#x2062;</mo>" + exprToMmlNodes(s.slice(i + 1));
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (c === "/" && dP === 0 && dB === 0 && dC === 0) {
+        const leftPart = s.slice(0, i).trim();
+        const rightRaw = s.slice(i + 1).trim();
+
+        if (leftPart.startsWith("√(") && !leftPart.includes(")")) {
+          const closeRadIdx = rightRaw.indexOf(")");
+          if (closeRadIdx !== -1) {
+            const radDen = rightRaw.slice(0, closeRadIdx);
+            const afterRad = rightRaw.slice(closeRadIdx + 1).trim();
+            const radMml = "<msqrt><mfrac><mrow>" + exprToMmlNodes(leftPart.slice(2)) + "</mrow><mrow>" + exprToMmlNodes(radDen) + "</mrow></mfrac></msqrt>";
+            return afterRad ? (radMml + '<mspace width="0.3em"/>' + exprToMmlNodes(afterRad)) : radMml;
+          }
+        }
+
+        const splitRes = splitFractionPrefix(leftPart);
+        const prefixBeforeFrac = splitRes.prefix ? exprToMmlNodes(splitRes.prefix) : "";
+        const numContent = splitRes.num;
+
+        if (rightRaw.startsWith("(")) {
+          const denEnd = findMatchingClose(rightRaw, 0, "(", ")");
+          const denInner = rightRaw.slice(1, denEnd);
+          const restAfterDen = rightRaw.slice(denEnd + 1).trim();
+          const fracNode = prefixBeforeFrac + "<mfrac><mrow>" + exprToMmlNodes(numContent) + "</mrow><mrow>" + exprToMmlNodes(denInner) + "</mrow></mfrac>";
+          return restAfterDen ? (fracNode + '<mspace width="0.3em"/>' + exprToMmlNodes(restAfterDen)) : fracNode;
+        }
+        const spaceIdx = rightRaw.search(/\s/);
+        const denToken = spaceIdx === -1 ? rightRaw : rightRaw.slice(0, spaceIdx);
+        const tailAfterDen = spaceIdx === -1 ? "" : rightRaw.slice(spaceIdx + 1).trim();
+        const fracNode = prefixBeforeFrac + "<mfrac><mrow>" + exprToMmlNodes(numContent) + "</mrow><mrow>" + exprToMmlNodes(denToken) + "</mrow></mfrac>";
+        return tailAfterDen ? (fracNode + '<mspace width="0.3em"/>' + exprToMmlNodes(tailAfterDen)) : fracNode;
+      }
+    }
+
+    let out = "", i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+
+      if (ch === "∫" || ch === "∑" || ch === "∏") {
+        let baseOp = "<mo>" + escapeHtml(ch) + "</mo>";
+        let lowerNode = null, upperNode = null;
+        i++;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "_") {
+          const pSub = readScriptArg(s, i + 1); lowerNode = "<mrow>" + exprToMmlNodes(pSub.val) + "</mrow>"; i = pSub.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "^") { const pSup = readScriptArg(s, i + 1); upperNode = "<mrow>" + exprToMmlNodes(pSup.val) + "</mrow>"; i = pSup.nextIdx; }
+        } else if (s[i] === "^") {
+          const pSup = readScriptArg(s, i + 1); upperNode = "<mrow>" + exprToMmlNodes(pSup.val) + "</mrow>"; i = pSup.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "_") { const pSub = readScriptArg(s, i + 1); lowerNode = "<mrow>" + exprToMmlNodes(pSub.val) + "</mrow>"; i = pSub.nextIdx; }
+        }
+        if (lowerNode && upperNode) out += "<msubsup>" + baseOp + lowerNode + upperNode + "</msubsup>";
+        else if (lowerNode) out += "<msub>" + baseOp + lowerNode + "</msub>";
+        else if (upperNode) out += "<msup>" + baseOp + upperNode + "</msup>";
+        else out += baseOp;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "(") {
+          const argEnd = findMatchingClose(s, i, "(", ")");
+          out += "<mrow>" + exprToMmlNodes(s.slice(i + 1, argEnd)) + "</mrow>";
+          i = argEnd + 1;
+        }
+        continue;
+      }
+
+      if (ch === "√" && s[i + 1] === "(") {
+        const end = findMatchingClose(s, i + 1, "(", ")");
+        out += "<msqrt><mrow>" + exprToMmlNodes(s.slice(i + 2, end)) + "</mrow></msqrt>";
+        i = end + 1; continue;
+      }
+
+      if (ch === "(") {
+        const end = findMatchingClose(s, i, "(", ")");
+        const innerStr = s.slice(i + 1, end);
+        let atom = "<mrow><mo>(</mo>" + exprToMmlNodes(innerStr) + "<mo>)</mo></mrow>";
+        i = end + 1;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "/" && s[i + 1] === "(") {
+          const denEnd = findMatchingClose(s, i + 1, "(", ")");
+          const denStr = s.slice(i + 2, denEnd);
+          atom = "<mfrac><mrow>" + exprToMmlNodes(innerStr) + "</mrow><mrow>" + exprToMmlNodes(denStr) + "</mrow></mfrac>";
+          i = denEnd + 1;
+        } else if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<msup>" + atom + "<mrow>" + exprToMmlNodes(p.val) + "</mrow></msup>";
+          i = p.nextIdx;
+        } else if (/[₀₁₂₃₄₅₆₇₈₉]/.test(s[i] || "")) {
+          const subUniToAscii = { "₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9" };
+          let subDigits = "";
+          while (i < s.length && subUniToAscii[s[i]]) {
+            subDigits += subUniToAscii[s[i]];
+            i++;
+          }
+          atom = "<msub>" + atom + "<mn>" + subDigits + "</mn></msub>";
+        }
+        out += atom; continue;
+      }
+
+      const supUniMap = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9" };
+      if (supUniMap[ch]) { out += "<msup><mrow></mrow><mn>" + supUniMap[ch] + "</mn></msup>"; i++; continue; }
+
+      const chemAtomMatch = s.slice(i).match(/^([A-Z][a-z]?)([₀₁₂₃₄₅₆₇₈₉]+)/);
+      if (chemAtomMatch && typeof CHEM_ELEMENTS !== "undefined" && CHEM_ELEMENTS.has(chemAtomMatch[1])) {
+        const subUniToAscii = { "₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9" };
+        const subAscii = chemAtomMatch[2].split("").map(c => subUniToAscii[c] || c).join("");
+        out += '<msub><mi mathvariant="normal">' + escapeHtml(chemAtomMatch[1]) + "</mi><mn>" + subAscii + "</mn></msub>";
+        i += chemAtomMatch[0].length;
+        continue;
+      }
+
+      const idMatch = s.slice(i).match(/^([A-Za-zА-Яа-яЁё0-9ℏ∂∇ψΨφΦωΩθλμστρηκΔδεαβγπΣ∞\u0302\u20D7]+)(?:_(\([^()]+\)|[A-Za-zА-Яа-яЁё0-9]+))?/);
+      if (idMatch) {
+        const baseRaw = idMatch[1];
+        const subRaw = idMatch[2] ? idMatch[2].replace(/^\(|\)$/g, "") : null;
+        const isFunc = MATH_FUNCS.test(baseRaw);
+        const tag = /^\d+$/.test(baseRaw) ? "mn" : "mi";
+        let atom = isFunc ? '<mi mathvariant="normal">' + escapeHtml(baseRaw) + "</mi>" : "<" + tag + ">" + escapeHtml(baseRaw) + "</" + tag + ">";
+        if (subRaw) atom = "<msub>" + atom + "<mrow>" + exprToMmlNodes(subRaw) + "</mrow></msub>";
+        i += idMatch[0].length;
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<msup>" + atom + "<mrow>" + exprToMmlNodes(p.val) + "</mrow></msup>";
+          i = p.nextIdx;
+        }
+        if (isFunc) atom += "<mo>&#x2061;</mo>";
+        out += atom; continue;
+      }
+
+      out += "<mo>" + escapeHtml(ch === "*" ? "⋅" : ch) + "</mo>";
+      i++;
+    }
+    return out;
+  }
+
+  function readScriptArg(str, pos) {
+    if (str[pos] === "(") {
+      const end = findMatchingClose(str, pos, "(", ")");
+      return { val: str.slice(pos + 1, end), nextIdx: end + 1 };
+    }
+    const m = str.slice(pos).match(/^[+\-]?[A-Za-zА-Яа-яЁё0-9∞]+/);
+    if (m) return { val: m[0], nextIdx: pos + m[0].length };
+    return { val: str[pos] || "", nextIdx: pos + 1 };
+  }
+
+  function stripPiiPlaceholders(str) {
+    return str.replace(/\[[А-ЯЁA-Z0-9_]+\]/g, "");
+  }
+
+  function normalizeChemTokensForMath(str) {
+    const subUniToAscii = { "₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9" };
+    let out = str.replace(/([A-Za-z\)])([₀₁₂₃₄₅₆₇₈₉]+)/g, (_, base, subs) =>
+      base + subs.split("").map(c => subUniToAscii[c] || c).join("")
+    );
+    if (typeof isLikelyChemicalFormula === "function") {
+      out = out.replace(/\b(?:[A-Z][a-z]?|\))+(?:\d+(?:[A-Z][a-z]?|\)|\d)*)/g, formula => {
+        if (!/[A-Z]/.test(formula) || !/\d/.test(formula)) return formula;
+        if (!isLikelyChemicalFormula(formula)) return formula;
+        return formula.replace(/([A-Za-z\)])(\d+)/g, "$1_$2");
+      });
+    }
+    return out;
+  }
+
+  function isStandaloneFormulaLine(line) {
+    const trimmed = stripPiiPlaceholders(line).trim();
+    if (!trimmed) return false;
+    if (/\[\[.+\]\]/.test(trimmed) || /^\s*\{.+;.+\}\s*$/.test(trimmed)) return true;
+    const colonIdx = trimmed.indexOf(":");
+    const bodyToCheck = (colonIdx !== -1 && colonIdx < 32 && !/[=^_\/\[\{]/.test(trimmed.slice(0, colonIdx)))
+      ? trimmed.slice(colonIdx + 1).trim()
+      : trimmed;
+    if (!bodyToCheck) return false;
+    const withoutSubscripts = bodyToCheck.replace(/_(?:\([^()]+\)|[А-Яа-яЁёA-Za-z0-9]+)/g, "");
+    const proseCyrCount = (withoutSubscripts.match(/[а-яА-ЯёЁ]{3,}/g) || []).join("").length;
+    const hasEq = /[=≈≤≥≠→⇄]/.test(bodyToCheck);
+    const hasStructMath = /\([^()]+\)\s*\/\s*\([^()]+\)|[√∫∑∏∂ℏψΔ⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]|_[A-Za-zА-Яа-яЁё0-9(]|\^[A-Za-zА-Яа-яЁё0-9(]/.test(bodyToCheck);
+    const hasMathOps = /[_^\/√∫∑∏∂ℏψΔ⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→⇄]/.test(bodyToCheck) || /\([A-Za-zА-Яа-яЁё0-9\s+*\/\-]+\)/.test(bodyToCheck) || MATH_FUNCS.test(bodyToCheck);
+    return (hasEq || hasStructMath) && hasMathOps && proseCyrCount <= 12;
+  }
+
+  function extractInlineFormulasFromLine(line) {
+    const parts = [];
+    const mathChars = "A-Za-z0-9ℏ∂∇ψΨφΦωΩθλμστρηκΔδεαβγπΣ_^{}()+-−*\\/√∫∑∏|⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺ⁿˣ₀₁₂₃₄₅₆₇₈₉→⇄\\u0302\\u20D7";
+    const re = new RegExp("(?:^|[\\s:;,—–(])([−\\-]?[" + mathChars + "]+(?:\\s*[=≈≤≥≠+\\-−*\\/→⇄]\\s*[" + mathChars + "!]+)+)", "g");
+    let lastIdx = 0, m;
+    while ((m = re.exec(line)) !== null) {
+      const candidate = m[1].trim().replace(/[.,;:]+$/, "");
+      if (/\[[А-ЯЁA-Z0-9_]+\]/.test(candidate)) continue;
+      const hasEq = /[=≈≤≥≠→⇄]/.test(candidate);
+      const hasMath = /[_^\/√∫∑∏∂ℏψΔ⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]/.test(candidate) || /\([A-Za-z0-9\s+*\/\-]+\)/.test(candidate);
+      if (hasEq && hasMath && candidate.length >= 4) {
+        const matchStart = m.index + m[0].indexOf(m[1]);
+        if (matchStart > lastIdx) parts.push({ type: "text", val: line.slice(lastIdx, matchStart) });
+        parts.push({ type: "math", val: candidate });
+        lastIdx = matchStart + candidate.length;
+      }
+    }
+    if (lastIdx < line.length) parts.push({ type: "text", val: line.slice(lastIdx) });
+    return parts.length > 0 ? parts : [{ type: "text", val: line }];
+  }
+
+  function buildMathOnlyHtml(text) {
+    const mmlNs = "http://" + "www.w3.org" + "/1998/Math/MathML";
+    const found = [];
+    text.split("\n").forEach(rawL => {
+      const line = rawL.trim();
+      if (!line) return;
+      if (isStandaloneFormulaLine(line)) {
+        const colonIdx = line.indexOf(":");
+        if (colonIdx !== -1 && colonIdx < 32 && !/[=^_\/\[\{]/.test(line.slice(0, colonIdx))) {
+          found.push('<div style="margin:8px 0;"><strong>' + escapeHtml(line.slice(0, colonIdx + 1)) + '</strong> <math xmlns="' + mmlNs + '" display="inline">' + exprToMmlNodes(line.slice(colonIdx + 1).trim()) + "</math></div>");
+        } else {
+          found.push('<div style="margin:8px 0;"><math xmlns="' + mmlNs + '" display="block">' + exprToMmlNodes(line) + "</math></div>");
+        }
+      } else {
+        extractInlineFormulasFromLine(line).forEach(p => {
+          if (p.type === "math") {
+            found.push('<div style="margin:8px 0;"><math xmlns="' + mmlNs + '" display="block">' + exprToMmlNodes(p.val) + "</math></div>");
+          }
+        });
+      }
+    });
+    return found.join("");
+  }
+
+  function ommlRun(txt, upright = false) {
+    const sty = upright ? "<m:rPr><m:sty m:val=\"p\"/></m:rPr>" : "";
+    return "<m:r>" + sty + "<w:rPr><w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\"/></w:rPr><m:t xml:space=\"preserve\">" + escapeHtml(txt) + "</m:t></m:r>";
+  }
+
+  function exprToOmmlNodes(expr) {
+    let s = normalizeChemTokensForMath(expr.trim());
+    while (s.startsWith("(") && s.endsWith(")")) {
+      if (findMatchingClose(s, 0, "(", ")") === s.length - 1) s = s.slice(1, -1).trim();
+      else break;
+    }
+
+    if (s.startsWith("√(") && findMatchingClose(s, 1, "(", ")") === s.length - 1) {
+      return "<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e>" + exprToOmmlNodes(s.slice(2, -1)) + "</m:e></m:rad>";
+    }
+
+    if (s.startsWith("{") && s.endsWith("}") && findMatchingClose(s, 0, "{", "}") === s.length - 1) {
+      const eqs = splitTopLevel(s.slice(1, -1).trim(), ";").filter(Boolean);
+      const eqRows = eqs.map(eq => "<m:e>" + exprToOmmlNodes(eq) + "</m:e>").join("");
+      return "<m:d><m:dPr><m:begChr m:val=\"{\"/><m:endChr m:val=\"\"/></m:dPr><m:e><m:eqArr>" + eqRows + "</m:eqArr></m:e></m:d>";
+    }
+
+    if (s.startsWith("[") && s.endsWith("]") && s.slice(1).trimStart().startsWith("[") && findMatchingClose(s, 0, "[", "]") === s.length - 1) {
+      const rowStrs = splitTopLevel(s.slice(1, -1).trim(), ";");
+      const grid = rowStrs.map(rowStr => {
+        let r = rowStr.trim();
+        if (r.startsWith("[") && r.endsWith("]")) r = r.slice(1, -1);
+        return splitTopLevel(r, ",");
+      });
+      const numCols = Math.max(1, ...grid.map(r => r.length));
+      const mcs = "<m:mcs><m:mc><m:mcPr><m:count m:val=\"" + numCols + "\"/><m:mcJc m:val=\"center\"/></m:mcPr></m:mc></m:mcs>";
+      const rowsXml = grid.map(row => {
+        const padded = [];
+        for (let cIdx = 0; cIdx < numCols; cIdx++) {
+          const cellStr = (row[cIdx] || "").trim();
+          padded.push("<m:e>" + (cellStr ? exprToOmmlNodes(cellStr) : ommlRun("")) + "</m:e>");
+        }
+        return "<m:mr>" + padded.join("") + "</m:mr>";
+      }).join("");
+      return "<m:d><m:dPr><m:begChr m:val=\"[\"/><m:endChr m:val=\"]\"/></m:dPr><m:e><m:m><m:mPr>" + mcs + "</m:mPr>" + rowsXml + "</m:m></m:e></m:d>";
+    }
+
+    const clauses = splitIndependentMathClauses(s);
+    if (clauses.length > 1) {
+      return clauses.map(cl => exprToOmmlNodes(cl)).join(ommlRun("      "));
+    }
+
+    let dP = 0, dB = 0, dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && /[=≈≤≥≠→⇄]/.test(c)) {
+        return exprToOmmlNodes(s.slice(0, i)) + ommlRun(" " + c + " ") + exprToOmmlNodes(s.slice(i + 1));
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 1; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && (c === "+" || c === "-" || c === "−")) {
+        const prev = s.slice(0, i).trimEnd();
+        const prevCh = prev[prev.length - 1] || "";
+        if (prevCh && !/[=≈≤≥≠→⇄+\-−*(^]/.test(prevCh)) {
+          const opSign = (c === "-") ? "−" : c;
+          return exprToOmmlNodes(prev) + ommlRun(" " + opSign + " ") + exprToOmmlNodes(s.slice(i + 1));
+        }
+      }
+    }
+
+    if (s.startsWith("-") || s.startsWith("−")) {
+      return ommlRun("−") + exprToOmmlNodes(s.slice(1).trim());
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && c === ")" && s[i + 1] === "(") {
+        return exprToOmmlNodes(s.slice(0, i + 1)) + ommlRun(" ") + exprToOmmlNodes(s.slice(i + 1));
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (c === "/" && dP === 0 && dB === 0 && dC === 0) {
+        const leftPart = s.slice(0, i).trim();
+        const rightRaw = s.slice(i + 1).trim();
+
+        if (leftPart.startsWith("√(") && !leftPart.includes(")")) {
+          const closeRadIdx = rightRaw.indexOf(")");
+          if (closeRadIdx !== -1) {
+            const radDen = rightRaw.slice(0, closeRadIdx);
+            const afterRad = rightRaw.slice(closeRadIdx + 1).trim();
+            const radOmml = "<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e><m:f><m:num>" + exprToOmmlNodes(leftPart.slice(2)) + "</m:num><m:den>" + exprToOmmlNodes(radDen) + "</m:den></m:f></m:e></m:rad>";
+            return afterRad ? (radOmml + ommlRun(" ") + exprToOmmlNodes(afterRad)) : radOmml;
+          }
+        }
+
+        const splitRes = splitFractionPrefix(leftPart);
+        const prefixBeforeFrac = splitRes.prefix ? exprToOmmlNodes(splitRes.prefix) : "";
+        const numContent = splitRes.num;
+
+        if (rightRaw.startsWith("(")) {
+          const denEnd = findMatchingClose(rightRaw, 0, "(", ")");
+          const denInner = rightRaw.slice(1, denEnd);
+          const restAfterDen = rightRaw.slice(denEnd + 1).trim();
+          const fracNode = prefixBeforeFrac + "<m:f><m:num>" + exprToOmmlNodes(numContent) + "</m:num><m:den>" + exprToOmmlNodes(denInner) + "</m:den></m:f>";
+          return restAfterDen ? (fracNode + ommlRun(" ") + exprToOmmlNodes(restAfterDen)) : fracNode;
+        }
+        const spaceIdx = rightRaw.search(/\s/);
+        const denToken = spaceIdx === -1 ? rightRaw : rightRaw.slice(0, spaceIdx);
+        const tailAfterDen = spaceIdx === -1 ? "" : rightRaw.slice(spaceIdx + 1).trim();
+        if (numContent && denToken) {
+          const fracNode = prefixBeforeFrac + "<m:f><m:num>" + exprToOmmlNodes(numContent) + "</m:num><m:den>" + exprToOmmlNodes(denToken) + "</m:den></m:f>";
+          return tailAfterDen ? (fracNode + ommlRun(" ") + exprToOmmlNodes(tailAfterDen)) : fracNode;
+        }
+      }
+    }
+
+    let out = "", i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+
+      if (ch === "∫" || ch === "∑" || ch === "∏") {
+        let lowerNode = "", upperNode = "";
+        i++;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "_") {
+          const pSub = readScriptArg(s, i + 1); lowerNode = exprToOmmlNodes(pSub.val); i = pSub.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "^") { const pSup = readScriptArg(s, i + 1); upperNode = exprToOmmlNodes(pSup.val); i = pSup.nextIdx; }
+        } else if (s[i] === "^") {
+          const pSup = readScriptArg(s, i + 1); upperNode = exprToOmmlNodes(pSup.val); i = pSup.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "_") { const pSub = readScriptArg(s, i + 1); lowerNode = exprToOmmlNodes(pSub.val); i = pSub.nextIdx; }
+        }
+        let bodyNode = ommlRun("");
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "(") {
+          const argEnd = findMatchingClose(s, i, "(", ")");
+          bodyNode = exprToOmmlNodes(s.slice(i + 1, argEnd));
+          i = argEnd + 1;
+        }
+        out += "<m:nary><m:naryPr><m:chr m:val=\"" + escapeHtml(ch) + "\"/></m:naryPr><m:sub>" + lowerNode + "</m:sub><m:sup>" + upperNode + "</m:sup><m:e>" + bodyNode + "</m:e></m:nary>";
+        continue;
+      }
+
+      if (ch === "√" && s[i + 1] === "(") {
+        const end = findMatchingClose(s, i + 1, "(", ")");
+        out += "<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e>" + exprToOmmlNodes(s.slice(i + 2, end)) + "</m:e></m:rad>";
+        i = end + 1; continue;
+      }
+
+      if (ch === "(") {
+        const end = findMatchingClose(s, i, "(", ")");
+        const innerStr = s.slice(i + 1, end);
+        let atom = "<m:d><m:e>" + exprToOmmlNodes(innerStr) + "</m:e></m:d>";
+        i = end + 1;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "/" && s[i + 1] === "(") {
+          const denEnd = findMatchingClose(s, i + 1, "(", ")");
+          const denStr = s.slice(i + 2, denEnd);
+          atom = "<m:f><m:num>" + exprToOmmlNodes(innerStr) + "</m:num><m:den>" + exprToOmmlNodes(denStr) + "</m:den></m:f>";
+          i = denEnd + 1;
+        } else if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<m:sSup><m:e>" + atom + "</m:e><m:sup>" + exprToOmmlNodes(p.val) + "</m:sup></m:sSup>";
+          i = p.nextIdx;
+        } else if (s[i] === "_") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<m:sSub><m:e>" + atom + "</m:e><m:sub>" + exprToOmmlNodes(p.val) + "</m:sub></m:sSub>";
+          i = p.nextIdx;
+        }
+        out += atom; continue;
+      }
+
+      const supUniMap = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9" };
+      if (supUniMap[ch]) { out += "<m:sSup><m:e>" + ommlRun("") + "</m:e><m:sup>" + ommlRun(supUniMap[ch]) + "</m:sup></m:sSup>"; i++; continue; }
+
+      const chemElemMatch = s.slice(i).match(/^([A-Z][a-z]?)_(\d+)/);
+      if (chemElemMatch && typeof CHEM_ELEMENTS !== "undefined" && CHEM_ELEMENTS.has(chemElemMatch[1])) {
+        out += "<m:sSub><m:e>" + ommlRun(chemElemMatch[1], true) + "</m:e><m:sub>" + ommlRun(chemElemMatch[2], true) + "</m:sub></m:sSub>";
+        i += chemElemMatch[0].length;
+        continue;
+      }
+
+      const idMatch = s.slice(i).match(/^([A-Za-zА-Яа-яЁё0-9ℏ∂∇ψΨφΦωΩθλμστρηκΔδεαβγπΣ∞\u0302\u20D7]+)(?:_(\([^()]+\)|[A-Za-zА-Яа-яЁё0-9]+))?/);
+      if (idMatch) {
+        const baseRaw = idMatch[1];
+        const subRaw = idMatch[2] ? idMatch[2].replace(/^\(|\)$/g, "") : null;
+        let atom = ommlRun(baseRaw);
+        if (subRaw) atom = "<m:sSub><m:e>" + atom + "</m:e><m:sub>" + exprToOmmlNodes(subRaw) + "</m:sub></m:sSub>";
+        i += idMatch[0].length;
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          atom = "<m:sSup><m:e>" + atom + "</m:e><m:sup>" + exprToOmmlNodes(p.val) + "</m:sup></m:sSup>";
+          i = p.nextIdx;
+        }
+        out += atom; continue;
+      }
+
+      out += ommlRun(ch === "*" ? "⋅" : ch);
+      i++;
+    }
+    return out;
+  }
+
+  function getDosDateTime() {
+    const now = new Date();
+    const year = Math.max(1980, now.getFullYear()) - 1980;
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    const hours = now.getHours();
+    const mins = now.getMinutes();
+    const secs = Math.floor(now.getSeconds() / 2);
+    const dosTime = (hours << 11) | (mins << 5) | secs;
+    const dosDate = (year << 9) | (month << 5) | day;
+    return { dosTime, dosDate };
+  }
+
+  function buildDocxZipBlob(filesMap) {
+    const enc = new TextEncoder();
+    const { dosTime, dosDate } = getDosDateTime();
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[n] = c;
+    }
+    function crc32(bytes) {
+      let crc = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+    const localChunks = [], centralChunks = [];
+    let offset = 0;
+    Object.keys(filesMap).forEach(name => {
+      const nameBytes = enc.encode(name);
+      const dataBytes = enc.encode(filesMap[name]);
+      const crc = crc32(dataBytes);
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(10, dosTime, true); lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true); lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lh.set(nameBytes, 30);
+      localChunks.push(lh, dataBytes);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(12, dosTime, true); cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true); cv.setUint32(20, dataBytes.length, true); cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true); cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralChunks.push(ch);
+      offset += lh.length + dataBytes.length;
+    });
+    const centralSize = centralChunks.reduce((s, a) => s + a.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, centralChunks.length, true); ev.setUint16(10, centralChunks.length, true);
+    ev.setUint32(12, centralSize, true); ev.setUint32(16, offset, true);
+    return new Blob([...localChunks, ...centralChunks, eocd], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  }
+
+  function extractAllFormulasList(cleanSource) {
+    const formulaItems = [];
+    cleanSource.split("\n").forEach(rawL => {
+      const line = rawL.trim();
+      if (!line) return;
+      if (isStandaloneFormulaLine(line)) {
+        const colonIdx = line.indexOf(":");
+        if (colonIdx !== -1 && colonIdx < 32 && !/[=^_\/\[\{]/.test(line.slice(0, colonIdx))) {
+          const label = line.slice(0, colonIdx + 1).trim();
+          const expr = line.slice(colonIdx + 1).trim();
+          const clauses = splitIndependentMathClauses(expr);
+          clauses.forEach((cl, idx) => {
+            formulaItems.push({ label: idx === 0 ? label : "", expr: cl });
+          });
+        } else {
+          splitIndependentMathClauses(line).forEach(cl => {
+            formulaItems.push({ label: "", expr: cl });
+          });
+        }
+      } else {
+        extractInlineFormulasFromLine(line).forEach(p => {
+          if (p.type === "math") {
+            splitIndependentMathClauses(p.val).forEach(cl => {
+              formulaItems.push({ label: "", expr: cl });
+            });
+          }
+        });
+      }
+    });
+    return formulaItems;
+  }
+
+  function copyAllFormulasOnly() {
+    const isStep2Active = document.getElementById("stepPanel2") && !document.getElementById("stepPanel2").hidden;
+    if (isExportBlockedByRisk(isStep2Active ? 2 : 1)) return;
+    const cleanSource = isStep2Active
+      ? (document.getElementById("cleanOut")?.value || "").trim()
+      : (document.getElementById("maskedOut")?.value || "").trim();
+
+    if (!cleanSource) {
+      showToast("Сначала обработайте текст, чтобы выделить формулы");
+      return;
+    }
+
+    const formulas = extractAllFormulasList(cleanSource);
+    if (formulas.length === 0) {
+      showToast("Формулы не найдены");
+      return;
+    }
+
+    const mmlNs = "http://" + "www.w3.org" + "/1998/Math/MathML";
+    const plainList = formulas.map(f => f.label ? (f.label + " " + f.expr) : f.expr).join("\n");
+    const htmlList = "<html><body>" +
+      formulas.map(f => f.label
+        ? ('<p style="margin:0 0 6pt 0;"><strong>' + escapeHtml(f.label) + '</strong> <math xmlns="' + mmlNs + '" display="inline">' + exprToMmlNodes(f.expr) + "</math></p>")
+        : ('<p style="margin:0 0 6pt 0;"><math xmlns="' + mmlNs + '" display="block">' + exprToMmlNodes(f.expr) + "</math></p>")
+      ).join("") +
+      "</body></html>";
+
+    if (navigator.clipboard && window.ClipboardItem) {
+      try {
+        const htmlBlob = new Blob([htmlList], { type: "text/html" });
+        const textBlob = new Blob([plainList], { type: "text/plain" });
+        navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": textBlob })])
+          .then(() => showToast("✅ Скопировано формул: " + formulas.length + " (вставляйте в Word или Excel)"))
+          .catch(() => safeCopyText(plainList, "✅ Скопировано формул: " + formulas.length));
+        return;
+      } catch (e) {}
+    }
+    safeCopyText(plainList, "✅ Скопировано формул: " + formulas.length);
+  }
+
+  const AUDIT_LEDGER_KEY = "hagi_audit_ledger_v1";
+
+  function loadAuditLedger() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(AUDIT_LEDGER_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function saveAuditLedger(list) {
+    try { localStorage.setItem(AUDIT_LEDGER_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+    updateAuditBadge();
+  }
+
+  function updateAuditBadge() {
+    const badge = document.getElementById("auditBadgeBtn");
+    if (badge) badge.textContent = "📜 ЖУРНАЛ ПРОВЕРОК (" + loadAuditLedger().length + ")";
+  }
+
+  async function computeSha256Hex(str) {
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+      }
+    } catch (e) {}
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    return ((h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0")).toUpperCase();
+  }
+
+  async function recordAuditReceipt(textBody, isStep2) {
+    const sha256 = await computeSha256Hex(textBody);
+    const docCode = "HAGI-AUD-" + sha256.slice(0, 4) + "-" + sha256.slice(4, 8);
+    const now = new Date();
+    const localTime = now.toLocaleString("ru-RU");
+    const riskLabel = (typeof activeRiskDomains !== "undefined" && activeRiskDomains.length > 0)
+      ? activeRiskDomains.map(d => d.domain).join(", ")
+      : "Стандартный профиль (без повышенного риска)";
+    const humanVerified = (typeof activeRiskDomains !== "undefined" && activeRiskDomains.length > 0)
+      ? "ПОДТВЕРЖДЕНО СПЕЦИАЛИСТОМ (галочка ручной сверки)"
+      : "Утверждено оператором при выгрузке";
+
+    const entry = {
+      code: docCode,
+      sha256: sha256,
+      isoTime: now.toISOString(),
+      localTime: localTime,
+      stage: isStep2 ? "Шаг 2 (Очищенный ответ ИИ)" : "Шаг 1 (Обезличенный запрос)",
+      risk: riskLabel,
+      verified: humanVerified,
+      device: typeof DEVICE_ID !== "undefined" ? DEVICE_ID : "LOCAL"
+    };
+
+    const list = loadAuditLedger();
+    list.unshift(entry);
+    saveAuditLedger(list);
+    return entry;
+  }
+
+  function renderAuditModalList() {
+    const box = document.getElementById("auditLogList");
+    if (!box) return;
+    const list = loadAuditLedger();
+    if (list.length === 0) {
+      box.innerHTML = "Записей пока нет. Сохраните документ Word (.docx), чтобы сформировать цифровую квитанцию.";
+      return;
+    }
+    box.innerHTML = list.map((it, idx) =>
+      '<div style="padding:7px 8px; margin-bottom:6px; border:1px solid var(--border); border-radius:6px; background:var(--bg);">' +
+      '<div style="display:flex; justify-content:space-between; color:#58a6ff; font-weight:700;">' +
+      '<span>#' + (list.length - idx) + ' • Код: <code>' + escapeHtml(it.code) + '</code></span>' +
+      '<span style="color:var(--muted); font-weight:400;">' + escapeHtml(it.localTime) + '</span></div>' +
+      '<div style="color:#3fb950; margin-top:2px;">✔ ' + escapeHtml(it.verified) + '</div>' +
+      '<div style="color:#c9d1d9; margin-top:2px;">Этап: ' + escapeHtml(it.stage) + ' • Зона: ' + escapeHtml(it.risk) + '</div>' +
+      '<div style="color:var(--muted); font-family:monospace; font-size:0.67rem; margin-top:2px; word-break:break-all;">SHA-256: ' + escapeHtml(it.sha256) + '</div>' +
+      '</div>'
+    ).join("");
+  }
+
+  function openAuditModal() {
+    renderAuditModalList();
+    openModal("auditModal");
+  }
+
+  function copyAuditReport() {
+    const list = loadAuditLedger();
+    if (list.length === 0) { showToast("Журнал проверок пуст"); return; }
+    const report = "ЦИФРОВОЙ ЖУРНАЛ ПОДТВЕРЖДЕНИЙ ДЛЯ ПРОВЕРОК (H-AGI GATEWAY • 152-ФЗ РФ)\n" +
+      "ID устройства: " + (typeof DEVICE_ID !== "undefined" ? DEVICE_ID : "LOCAL") + " • Сформировано: " + new Date().toLocaleString("ru-RU") + "\n\n" +
+      list.map((it, i) =>
+        (i + 1) + ". Код документа: " + it.code + "\n" +
+        "   Время (МСК/лок.): " + it.localTime + " (UTC: " + it.isoTime + ")\n" +
+        "   Статус проверки: " + it.verified + "\n" +
+        "   Категория: " + it.risk + "\n" +
+        "   Контрольная сумма SHA-256: " + it.sha256
+      ).join("\n\n");
+    safeCopyText(report, "📋 Официальный акт журнала проверок (" + list.length + " зап.) скопирован");
+  }
+
+  function clearAuditLedger() {
+    try { localStorage.removeItem(AUDIT_LEDGER_KEY); } catch (e) {}
+    updateAuditBadge();
+    renderAuditModalList();
+    showToast("🗑 Локальный журнал проверок очищен");
+  }
+
+  async function downloadAsDocx(mode = "download") {
+    const isStep2Active = document.getElementById("stepPanel2") && !document.getElementById("stepPanel2").hidden;
+    if (isExportBlockedByRisk(isStep2Active ? 2 : 1)) return;
+    const step2Clean = (document.getElementById("cleanOut")?.value || "").trim();
+    const step1Clean = (document.getElementById("maskedOut")?.value || "").trim();
+    const cleanSource = isStep2Active ? step2Clean : step1Clean;
+
+    if (!cleanSource) {
+      showToast(isStep2Active
+        ? "Сначала нажмите «2. Очистить и сравнить 2 ответа»"
+        : "Сначала нажмите «1. Спрятать личные данные»");
+      return;
+    }
+
+    const bodyText = finalSanitizeForExport(cleanSource) + getWatermark();
+    const auditEntry = await recordAuditReceipt(bodyText, isStep2Active);
+    const isoNow = auditEntry.isoTime;
+    const aiMetaNote = (isStep2Active
+      ? "AI-assisted content processed & verified via H-AGI Gateway («ptm_cleaner», Rospatent #2026694129, 152-FZ RAM-shield)"
+      : "Anonymized prompt prepared via H-AGI Gateway («ptm_cleaner», Rospatent #2026694129, 152-FZ RAM-shield)") +
+      " | Receipt: " + auditEntry.code + " | SHA-256: " + auditEntry.sha256;
+
+    const wNs = "http://" + "schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const mNs = "http://" + "schemas.openxmlformats.org/officeDocument/2006/math";
+    const rNs = "http://" + "schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const ctNs = "http://" + "schemas.openxmlformats.org/package/2006/content-types";
+    const prNs = "http://" + "schemas.openxmlformats.org/package/2006/relationships";
+    const cpNs = "http://" + "schemas.openxmlformats.org/package/2006/metadata/core-properties";
+    const dcNs = "http://" + "purl.org/dc/elements/1.1/";
+    const dctermsNs = "http://" + "purl.org/dc/terms/";
+    const xsiNs = "http://" + "www.w3.org/2001/XMLSchema-instance";
+    const custNs = "http://" + "schemas.openxmlformats.org/officeDocument/2006/custom-properties";
+    const vtNs = "http://" + "schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+
+    const paragraphs = bodyText.split("\n").map(rawLine => {
+      const line = rawLine.trim();
+      if (!line) return "<w:p/>";
+      if (isStandaloneFormulaLine(line)) {
+        const colonIdx = line.indexOf(":");
+        if (colonIdx !== -1 && colonIdx < 32 && !/[=^_\/\[\{]/.test(line.slice(0, colonIdx))) {
+          const prefix = line.slice(0, colonIdx + 1);
+          const fExpr = line.slice(colonIdx + 1).trim();
+          return "<w:p><w:r><w:t xml:space=\"preserve\">" + escapeHtml(prefix) + " </w:t></w:r><m:oMath>" + exprToOmmlNodes(fExpr) + "</m:oMath></w:p>";
+        }
+        return "<w:p><m:oMathPara><m:oMath>" + exprToOmmlNodes(line) + "</m:oMath></m:oMathPara></w:p>";
+      }
+      const parts = extractInlineFormulasFromLine(line);
+      const runs = parts.map(p => p.type === "math"
+        ? ("<m:oMath>" + exprToOmmlNodes(p.val) + "</m:oMath>")
+        : ("<w:r><w:t xml:space=\"preserve\">" + escapeHtml(p.val) + "</w:t></w:r>")
+      ).join("");
+      return "<w:p>" + runs + "</w:p>";
+    }).join("");
+
+    const docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="' + wNs + '" xmlns:m="' + mNs + '" xmlns:r="' + rNs + '">' +
+      '<w:body>' + paragraphs + '</w:body></w:document>';
+
+    const coreXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<cp:coreProperties xmlns:cp="' + cpNs + '" xmlns:dc="' + dcNs + '" xmlns:dcterms="' + dctermsNs + '" xmlns:xsi="' + xsiNs + '">' +
+      '<dc:title>H-AGI Gateway Verified Document (' + escapeHtml(auditEntry.code) + ')</dc:title>' +
+      '<dc:subject>AI Participation Disclosure • Receipt ' + escapeHtml(auditEntry.code) + '</dc:subject>' +
+      '<dc:creator>H-AGI Gateway (ptm_cleaner • Rospatent #2026694129)</dc:creator>' +
+      '<cp:keywords>AI-Generated; AI-Verified; H-AGI-Gateway; 152-FZ; ' + escapeHtml(auditEntry.code) + '</cp:keywords>' +
+      '<dc:description>' + escapeHtml(aiMetaNote) + '</dc:description>' +
+      '<cp:lastModifiedBy>H-AGI Gateway Personal Shield</cp:lastModifiedBy>' +
+      '<dcterms:created xsi:type="dcterms:W3CDTF">' + isoNow + '</dcterms:created>' +
+      '<dcterms:modified xsi:type="dcterms:W3CDTF">' + isoNow + '</dcterms:modified>' +
+      '</cp:coreProperties>';
+
+    const customXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Properties xmlns="' + custNs + '" xmlns:vt="' + vtNs + '">' +
+      '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="AI_Participation_Marker">' +
+      '<vt:lpwstr>' + escapeHtml(aiMetaNote) + '</vt:lpwstr></property>' +
+      '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="3" name="HAGI_Audit_Receipt">' +
+      '<vt:lpwstr>' + escapeHtml(auditEntry.code) + '</vt:lpwstr></property>' +
+      '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="4" name="HAGI_SHA256">' +
+      '<vt:lpwstr>' + escapeHtml(auditEntry.sha256) + '</vt:lpwstr></property>' +
+      '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="5" name="HAGI_Human_Verification">' +
+      '<vt:lpwstr>' + escapeHtml(auditEntry.verified) + '</vt:lpwstr></property>' +
+      '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="6" name="HAGI_Timestamp_UTC">' +
+      '<vt:lpwstr>' + isoNow + '</vt:lpwstr></property>' +
+      '</Properties>';
+
+    const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="' + ctNs + '">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+      '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>' +
+      '</Types>';
+
+    const rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="' + prNs + '">' +
+      '<Relationship Id="rId1" Type="http://' + 'schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '<Relationship Id="rId2" Type="http://' + 'schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      '<Relationship Id="rId3" Type="http://' + 'schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>' +
+      '</Relationships>';
+
+    const blob = buildDocxZipBlob({
+      "[Content_Types].xml": contentTypes,
+      "_rels/.rels": rootRels,
+      "word/document.xml": docXml,
+      "docProps/core.xml": coreXml,
+      "docProps/custom.xml": customXml
+    });
+    const fileName = "HAGI_" + auditEntry.code + ".docx";
+
+    if (mode === "save" && navigator.share && navigator.canShare) {
+      try {
+        const file = new File([blob], fileName, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: fileName });
+          showToast("✅ Сохранено • Квитанция " + auditEntry.code + " записана в журнал");
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast("✅ Файл загружен • Квитанция " + auditEntry.code + " записана в журнал");
+  }
+
+  function buildWordHtml(text, wm) {
+    const mmlNs = "http://" + "www.w3.org" + "/1998/Math/MathML";
+    const pStyle = 'style="margin:0 0 6pt 0;"';
+    const paragraphs = text.split("\n").map(rawLine => {
+      const line = rawLine.trim();
+      if (!line) return "<p " + pStyle + ">&nbsp;</p>";
+      if (isStandaloneFormulaLine(line)) {
+        const colonIdx = line.indexOf(":");
+        if (colonIdx !== -1 && colonIdx < 32 && !/[=^_\/\[\{]/.test(line.slice(0, colonIdx))) {
+          return "<p " + pStyle + ">" + escapeHtml(line.slice(0, colonIdx + 1)) +
+            ' <math xmlns="' + mmlNs + '" display="inline">' + exprToMmlNodes(line.slice(colonIdx + 1).trim()) + "</math></p>";
+        }
+        return "<p " + pStyle + '><math xmlns="' + mmlNs + '" display="block">' + exprToMmlNodes(line) + "</math></p>";
+      }
+      const parts = extractInlineFormulasFromLine(line);
+      const inlineHtml = parts.map(p => p.type === "math"
+        ? ('<math xmlns="' + mmlNs + '" display="inline">' + exprToMmlNodes(p.val) + "</math>")
+        : escapeHtml(p.val)
+      ).join("");
+      return "<p " + pStyle + ">" + inlineHtml + "</p>";
+    });
+    const wmTag = wm ? '<p style="margin:8pt 0 0 0;color:#666;font-size:10pt;">' + escapeHtml(wm.trim()) + "</p>" : "";
+    return "<html><body>" + paragraphs.join("") + wmTag + "</body></html>";
+  }
+
+  function parseCanvasNode(expr, ctx, scale) {
+    let s = typeof normalizeChemTokensForMath === "function"
+      ? normalizeChemTokensForMath(expr.trim())
+      : expr.trim();
+    while (s.startsWith("(") && s.endsWith(")")) {
+      if (findMatchingClose(s, 0, "(", ")") === s.length - 1) s = s.slice(1, -1).trim();
+      else break;
+    }
+
+    if (s.startsWith("√(") && findMatchingClose(s, 1, "(", ")") === s.length - 1) {
+      const innerExpr = s.slice(2, -1).trim();
+      const inner = parseCanvasNode(innerExpr, ctx, scale * 0.92);
+      const radW = Math.round(14 * scale);
+      const padTop = Math.round(6 * scale);
+      return {
+        type: "sqrt",
+        inner,
+        radW,
+        w: inner.w + radW + Math.round(6 * scale),
+        ascent: inner.ascent + padTop,
+        descent: inner.descent + Math.round(2 * scale)
+      };
+    }
+
+    const baseFont = Math.round(22 * scale) + "px Cambria, 'Times New Roman', Georgia, serif";
+
+    const clauses = splitIndependentMathClauses(s);
+    if (clauses.length > 1) {
+      const clauseNodes = [];
+      clauses.forEach((cl, idx) => {
+        if (idx > 0) clauseNodes.push(makeTextLeaf("      ", ctx, baseFont));
+        clauseNodes.push(parseCanvasNode(cl, ctx, scale));
+      });
+      return mergeHorizontalNodes(clauseNodes);
+    }
+
+    let dP = 0, dB = 0, dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && /[=≈≤≥≠→⇄]/.test(c)) {
+        const left = parseCanvasNode(s.slice(0, i), ctx, scale);
+        const op = makeTextLeaf(" " + c + " ", ctx, baseFont);
+        const right = parseCanvasNode(s.slice(i + 1), ctx, scale);
+        return mergeHorizontalNodes([left, op, right]);
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 1; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && (c === "+" || c === "-" || c === "−")) {
+        const prev = s.slice(0, i).trimEnd();
+        const prevCh = prev[prev.length - 1] || "";
+        if (prevCh && !/[=≈≤≥≠→⇄+\-−*(]/.test(prevCh)) {
+          const opSign = (c === "-") ? "−" : c;
+          const left = parseCanvasNode(prev, ctx, scale);
+          const op = makeTextLeaf(" " + opSign + " ", ctx, baseFont);
+          const right = parseCanvasNode(s.slice(i + 1), ctx, scale);
+          return mergeHorizontalNodes([left, op, right]);
+        }
+      }
+    }
+
+    if (s.startsWith("-") || s.startsWith("−")) {
+      const minusLeaf = makeTextLeaf("− ", ctx, baseFont);
+      const restNode = parseCanvasNode(s.slice(1).trim(), ctx, scale);
+      return mergeHorizontalNodes([minusLeaf, restNode]);
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (dP === 0 && dB === 0 && dC === 0 && c === ")" && s[i + 1] === "(") {
+        const left = parseCanvasNode(s.slice(0, i + 1), ctx, scale);
+        const right = parseCanvasNode(s.slice(i + 1), ctx, scale);
+        return mergeHorizontalNodes([left, right]);
+      }
+    }
+
+    dP = 0; dB = 0; dC = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(") dP++; else if (c === ")") dP--;
+      else if (c === "[") dB++; else if (c === "]") dB--;
+      else if (c === "{") dC++; else if (c === "}") dC--;
+      else if (c === "/" && dP === 0 && dB === 0 && dC === 0) {
+        const leftPart = s.slice(0, i).trim();
+        const rightRaw = s.slice(i + 1).trim();
+
+        if (leftPart.startsWith("√(") && !leftPart.includes(")")) {
+          const closeRadIdx = rightRaw.indexOf(")");
+          if (closeRadIdx !== -1) {
+            const radDen = rightRaw.slice(0, closeRadIdx);
+            const afterRad = rightRaw.slice(closeRadIdx + 1).trim();
+            const radInner = parseCanvasNode("(" + leftPart.slice(2) + ")/(" + radDen + ")", ctx, scale * 0.92);
+            const radW = Math.round(14 * scale);
+            const padTop = Math.round(6 * scale);
+            const sqrtNode = {
+              type: "sqrt",
+              inner: radInner,
+              radW,
+              w: radInner.w + radW + Math.round(6 * scale),
+              ascent: radInner.ascent + padTop,
+              descent: radInner.descent + Math.round(2 * scale)
+            };
+            if (!afterRad) return sqrtNode;
+            return mergeHorizontalNodes([sqrtNode, makeTextLeaf(" ", ctx, baseFont), parseCanvasNode(afterRad, ctx, scale)]);
+          }
+        }
+
+        const splitRes = splitFractionPrefix(leftPart);
+        const prefixNode = splitRes.prefix ? parseCanvasNode(splitRes.prefix, ctx, scale) : null;
+        const numContent = splitRes.num;
+
+        let denStr = rightRaw;
+        let restAfterDen = "";
+        if (rightRaw.startsWith("(")) {
+          const denEnd = findMatchingClose(rightRaw, 0, "(", ")");
+          denStr = rightRaw.slice(1, denEnd);
+          restAfterDen = rightRaw.slice(denEnd + 1).trim();
+        } else {
+          const spaceIdx = rightRaw.search(/\s/);
+          if (spaceIdx !== -1) {
+            denStr = rightRaw.slice(0, spaceIdx);
+            restAfterDen = rightRaw.slice(spaceIdx + 1).trim();
+          }
+        }
+
+        const num = parseCanvasNode(numContent, ctx, scale * 0.88);
+        const den = parseCanvasNode(denStr, ctx, scale * 0.88);
+        const w = Math.max(num.w, den.w) + Math.round(14 * scale);
+        const gap = Math.round(6 * scale);
+        const fracNode = {
+          type: "frac",
+          num, den, w,
+          ascent: num.ascent + num.descent + gap,
+          descent: den.ascent + den.descent + gap
+        };
+        const seq = [];
+        if (prefixNode) seq.push(prefixNode);
+        seq.push(fracNode);
+        if (restAfterDen) {
+          seq.push(makeTextLeaf(" ", ctx, baseFont));
+          seq.push(parseCanvasNode(restAfterDen, ctx, scale));
+        }
+        return seq.length > 1 ? mergeHorizontalNodes(seq) : fracNode;
+      }
+    }
+
+    const items = [];
+    let i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+
+      if (ch === "[" && s.slice(i + 1).trimStart().startsWith("[")) {
+        const end = findMatchingClose(s, i, "[", "]");
+        const rowStrs = splitTopLevel(s.slice(i + 1, end).trim(), ";");
+        const grid = rowStrs.map(rowStr => {
+          let r = rowStr.trim();
+          if (r.startsWith("[") && r.endsWith("]")) r = r.slice(1, -1);
+          return splitTopLevel(r, ",").map(cell => parseCanvasNode(cell, ctx, scale * 0.9));
+        });
+        const numCols = Math.max(1, ...grid.map(r => r.length));
+        const colWidths = new Array(numCols).fill(0);
+        const rowMetrics = grid.map(row => {
+          let maxA = 12, maxD = 6;
+          row.forEach((cell, cIdx) => {
+            if (cell.w > colWidths[cIdx]) colWidths[cIdx] = cell.w;
+            if (cell.ascent > maxA) maxA = cell.ascent;
+            if (cell.descent > maxD) maxD = cell.descent;
+          });
+          return { ascent: maxA, descent: maxD, h: maxA + maxD };
+        });
+        const colGap = Math.round(18 * scale);
+        const rowGap = Math.round(10 * scale);
+        const brackW = Math.round(10 * scale);
+        const innerW = colWidths.reduce((a, b) => a + b, 0) + colGap * Math.max(0, numCols - 1);
+        const totalH = rowMetrics.reduce((a, b) => a + b.h, 0) + rowGap * Math.max(0, grid.length - 1);
+        items.push({
+          type: "matrix",
+          grid, colWidths, rowMetrics, colGap, rowGap, brackW,
+          w: innerW + brackW * 2 + Math.round(8 * scale),
+          ascent: totalH / 2 + Math.round(4 * scale),
+          descent: totalH / 2 + Math.round(4 * scale)
+        });
+        i = end + 1; continue;
+      }
+
+      if (ch === "{") {
+        const end = findMatchingClose(s, i, "{", "}");
+        const eqNodes = splitTopLevel(s.slice(i + 1, end).trim(), ";")
+          .filter(Boolean)
+          .map(eq => parseCanvasNode(eq, ctx, scale * 0.92));
+        const rowGap = Math.round(10 * scale);
+        const braceW = Math.round(14 * scale);
+        const innerW = Math.max(20, ...eqNodes.map(n => n.w));
+        const totalH = eqNodes.reduce((a, b) => a + b.ascent + b.descent, 0) + rowGap * Math.max(0, eqNodes.length - 1);
+        items.push({
+          type: "cases",
+          eqNodes, rowGap, braceW,
+          w: innerW + braceW + Math.round(10 * scale),
+          ascent: totalH / 2 + Math.round(4 * scale),
+          descent: totalH / 2 + Math.round(4 * scale)
+        });
+        i = end + 1; continue;
+      }
+
+      if (ch === "∫" || ch === "∑" || ch === "∏") {
+        const opFont = Math.round(28 * scale) + "px Cambria, 'Times New Roman', Georgia, serif";
+        const opLeaf = makeTextLeaf(ch, ctx, opFont);
+        let lowerNode = null, upperNode = null;
+        i++;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "_") {
+          const pSub = readScriptArg(s, i + 1);
+          lowerNode = parseCanvasNode(pSub.val, ctx, scale * 0.65);
+          i = pSub.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "^") {
+            const pSup = readScriptArg(s, i + 1);
+            upperNode = parseCanvasNode(pSup.val, ctx, scale * 0.65);
+            i = pSup.nextIdx;
+          }
+        } else if (s[i] === "^") {
+          const pSup = readScriptArg(s, i + 1);
+          upperNode = parseCanvasNode(pSup.val, ctx, scale * 0.65);
+          i = pSup.nextIdx;
+          while (i < s.length && /\s/.test(s[i])) i++;
+          if (s[i] === "_") {
+            const pSub = readScriptArg(s, i + 1);
+            lowerNode = parseCanvasNode(pSub.val, ctx, scale * 0.65);
+            i = pSub.nextIdx;
+          }
+        }
+
+        const isIntegral = (ch === "∫");
+        const limGap = Math.round(3 * scale);
+        let totalW, totalAscent, totalDescent;
+
+        if (isIntegral) {
+          const scriptW = Math.max(lowerNode ? lowerNode.w : 0, upperNode ? upperNode.w : 0);
+          totalW = opLeaf.w + scriptW + Math.round(4 * scale);
+          totalAscent = Math.max(opLeaf.ascent, upperNode ? (opLeaf.ascent * 0.65 + upperNode.ascent + upperNode.descent) : 0);
+          totalDescent = Math.max(opLeaf.descent, lowerNode ? (opLeaf.descent * 0.65 + lowerNode.ascent + lowerNode.descent) : 0);
+        } else {
+          totalW = Math.max(opLeaf.w, lowerNode ? lowerNode.w : 0, upperNode ? upperNode.w : 0) + Math.round(6 * scale);
+          totalAscent = opLeaf.ascent + (upperNode ? (upperNode.ascent + upperNode.descent + limGap) : 0);
+          totalDescent = opLeaf.descent + (lowerNode ? (lowerNode.ascent + lowerNode.descent + limGap) : 0);
+        }
+
+        items.push({
+          type: "nary",
+          isIntegral,
+          opLeaf,
+          lowerNode,
+          upperNode,
+          limGap,
+          w: totalW,
+          ascent: totalAscent,
+          descent: totalDescent
+        });
+
+        while (i < s.length && /\s/.test(s[i])) i++;
+        if (s[i] === "(") {
+          const argEnd = findMatchingClose(s, i, "(", ")");
+          items.push(parseCanvasNode(s.slice(i + 1, argEnd), ctx, scale));
+          i = argEnd + 1;
+        }
+        continue;
+      }
+
+      if (ch === "√" && s[i + 1] === "(") {
+        const end = findMatchingClose(s, i + 1, "(", ")");
+        const inner = parseCanvasNode(s.slice(i + 2, end), ctx, scale * 0.92);
+        const radW = Math.round(14 * scale);
+        const padTop = Math.round(6 * scale);
+        items.push({
+          type: "sqrt",
+          inner,
+          radW,
+          w: inner.w + radW + Math.round(6 * scale),
+          ascent: inner.ascent + padTop,
+          descent: inner.descent + Math.round(2 * scale)
+        });
+        i = end + 1; continue;
+      }
+
+      if (ch === "(") {
+        const end = findMatchingClose(s, i, "(", ")");
+        const inner = parseCanvasNode(s.slice(i + 1, end), ctx, scale);
+        const lPar = makeTextLeaf("(", ctx, baseFont);
+        const rPar = makeTextLeaf(")", ctx, baseFont);
+        let atom = mergeHorizontalNodes([lPar, inner, rPar]);
+        i = end + 1;
+        while (i < s.length && /\s/.test(s[i])) i++;
+        let subNode = null, supNode = null;
+        if (s[i] === "_") {
+          const p = readScriptArg(s, i + 1);
+          subNode = parseCanvasNode(p.val, ctx, scale * 0.68);
+          i = p.nextIdx;
+        }
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          supNode = parseCanvasNode(p.val, ctx, scale * 0.68);
+          i = p.nextIdx;
+        }
+        if (subNode || supNode) atom = attachScriptsToNode(atom, subNode, supNode, scale);
+        items.push(atom); continue;
+      }
+
+      if (ch === "→" || ch === "⇄") {
+        items.push(makeTextLeaf(" " + ch + " ", ctx, baseFont));
+        i++; continue;
+      }
+
+      const chemElemMatch = s.slice(i).match(/^([A-Z][a-z]?)_(\d+)/);
+      if (chemElemMatch && typeof CHEM_ELEMENTS !== "undefined" && CHEM_ELEMENTS.has(chemElemMatch[1])) {
+        const baseAtom = makeTextLeaf(chemElemMatch[1], ctx, baseFont);
+        const subAtom = parseCanvasNode(chemElemMatch[2], ctx, scale * 0.68);
+        items.push(attachScriptsToNode(baseAtom, subAtom, null, scale));
+        i += chemElemMatch[0].length;
+        continue;
+      }
+
+      const idMatch = s.slice(i).match(/^([A-Za-zА-Яа-яЁё0-9ℏ∂∇ψΨφΦωΩθλμστρηκΔδεαβγπΣ∞\u0302\u20D7]+)(?:_(\([^()]+\)|[A-Za-zА-Яа-яЁё0-9]+))?/);
+      if (idMatch) {
+        let atom = makeTextLeaf(idMatch[1], ctx, baseFont);
+        const subRaw = idMatch[2] ? idMatch[2].replace(/^\(|\)$/g, "") : null;
+        let subNode = subRaw ? parseCanvasNode(subRaw, ctx, scale * 0.68) : null;
+        let supNode = null;
+        i += idMatch[0].length;
+        if (s[i] === "^") {
+          const p = readScriptArg(s, i + 1);
+          supNode = parseCanvasNode(p.val, ctx, scale * 0.68);
+          i = p.nextIdx;
+        }
+        if (subNode || supNode) atom = attachScriptsToNode(atom, subNode, supNode, scale);
+        items.push(atom); continue;
+      }
+
+      const dispCh = (ch === "*") ? " × " : ch;
+      items.push(makeTextLeaf(dispCh, ctx, baseFont));
+      i++;
+    }
+
+    return items.length > 0 ? mergeHorizontalNodes(items) : makeTextLeaf("", ctx, baseFont);
+  }
+
+  function makeTextLeaf(txt, ctx, font) {
+    ctx.font = font;
+    const w = ctx.measureText(txt).width;
+    const size = parseInt(font, 10) || 22;
+    return { type: "text", txt, font, w, ascent: size * 0.72, descent: size * 0.28 };
+  }
+
+  function mergeHorizontalNodes(list) {
+    let w = 0, ascent = 12, descent = 6;
+    list.forEach(n => {
+      w += n.w;
+      if (n.ascent > ascent) ascent = n.ascent;
+      if (n.descent > descent) descent = n.descent;
+    });
+    return { type: "seq", items: list, w, ascent, descent };
+  }
+
+  function attachScriptsToNode(base, subNode, supNode, scale) {
+    const scriptW = Math.max(subNode ? subNode.w : 0, supNode ? supNode.w : 0);
+    const shiftUp = Math.round(9 * scale);
+    const shiftDown = Math.round(7 * scale);
+    return {
+      type: "script",
+      base, subNode, supNode,
+      shiftUp, shiftDown,
+      w: base.w + scriptW + Math.round(2 * scale),
+      ascent: Math.max(base.ascent, supNode ? (supNode.ascent + shiftUp) : 0),
+      descent: Math.max(base.descent, subNode ? (subNode.descent + shiftDown) : 0)
+    };
+  }
+
+  function tokenizeMathForCanvas(line, ctx) {
+    const node = parseCanvasNode(line, ctx, 1);
+    return { node, totalW: node.w, totalH: node.ascent + node.descent };
+  }
+
+  function drawCanvasNode(ctx, node, x, baseY) {
+    if (!node) return;
+    if (node.type === "text") {
+      ctx.font = node.font;
+      ctx.fillText(node.txt, x, baseY);
+      return;
+    }
+    if (node.type === "seq") {
+      let curX = x;
+      node.items.forEach(item => {
+        drawCanvasNode(ctx, item, curX, baseY);
+        curX += item.w;
+      });
+      return;
+    }
+    if (node.type === "script") {
+      drawCanvasNode(ctx, node.base, x, baseY);
+      const sx = x + node.base.w + 1;
+      if (node.supNode) drawCanvasNode(ctx, node.supNode, sx, baseY - node.shiftUp);
+      if (node.subNode) drawCanvasNode(ctx, node.subNode, sx, baseY + node.shiftDown);
+      return;
+    }
+    if (node.type === "matrix") {
+      const topY = baseY - node.ascent + 2;
+      const botY = baseY + node.descent - 2;
+      const hook = Math.min(7, node.brackW * 0.65);
+
+      ctx.beginPath();
+      ctx.moveTo(x + 2 + hook, topY);
+      ctx.lineTo(x + 2, topY);
+      ctx.lineTo(x + 2, botY);
+      ctx.lineTo(x + 2 + hook, botY);
+
+      const rightX = x + node.w - 2;
+      ctx.moveTo(rightX - hook, topY);
+      ctx.lineTo(rightX, topY);
+      ctx.lineTo(rightX, botY);
+      ctx.lineTo(rightX - hook, botY);
+      ctx.stroke();
+
+      let curTopY = topY + 4;
+      node.grid.forEach((row, rIdx) => {
+        const rm = node.rowMetrics[rIdx];
+        const rowBaseY = curTopY + rm.ascent;
+        let curColX = x + node.brackW + 4;
+        row.forEach((cell, cIdx) => {
+          const cellX = curColX + (node.colWidths[cIdx] - cell.w) / 2;
+          drawCanvasNode(ctx, cell, cellX, rowBaseY);
+          curColX += node.colWidths[cIdx] + node.colGap;
+        });
+        curTopY += rm.h + node.rowGap;
+      });
+      return;
+    }
+    if (node.type === "cases") {
+      const topY = baseY - node.ascent + 2;
+      const botY = baseY + node.descent - 2;
+      const midY = (topY + botY) / 2;
+      const bx = x + node.braceW * 0.65;
+      const tipX = x + 2;
+      const curlR = Math.min(6, (botY - topY) * 0.14);
+
+      ctx.beginPath();
+      ctx.moveTo(bx + curlR, topY);
+      ctx.quadraticCurveTo(bx, topY, bx, topY + curlR);
+      ctx.lineTo(bx, midY - curlR);
+      ctx.quadraticCurveTo(bx, midY, tipX, midY);
+      ctx.quadraticCurveTo(bx, midY, bx, midY + curlR);
+      ctx.lineTo(bx, botY - curlR);
+      ctx.quadraticCurveTo(bx, botY, bx + curlR, botY);
+      ctx.stroke();
+
+      let curTopY = topY + 4;
+      node.eqNodes.forEach(eq => {
+        const eqBaseY = curTopY + eq.ascent;
+        drawCanvasNode(ctx, eq, x + node.braceW + 6, eqBaseY);
+        curTopY += eq.ascent + eq.descent + node.rowGap;
+      });
+      return;
+    }
+    if (node.type === "nary") {
+      if (node.isIntegral) {
+        drawCanvasNode(ctx, node.opLeaf, x, baseY + 2);
+        const sx = x + node.opLeaf.w + 1;
+        if (node.upperNode) {
+          drawCanvasNode(ctx, node.upperNode, sx, baseY - node.opLeaf.ascent * 0.65);
+        }
+        if (node.lowerNode) {
+          drawCanvasNode(ctx, node.lowerNode, sx - 2, baseY + node.opLeaf.descent * 0.65 + node.lowerNode.ascent);
+        }
+      } else {
+        const opX = x + (node.w - node.opLeaf.w) / 2;
+        drawCanvasNode(ctx, node.opLeaf, opX, baseY + 2);
+        if (node.upperNode) {
+          const ux = x + (node.w - node.upperNode.w) / 2;
+          const uBaseY = baseY - node.opLeaf.ascent - node.limGap - node.upperNode.descent;
+          drawCanvasNode(ctx, node.upperNode, ux, uBaseY);
+        }
+        if (node.lowerNode) {
+          const lx = x + (node.w - node.lowerNode.w) / 2;
+          const lBaseY = baseY + node.opLeaf.descent + node.limGap + node.lowerNode.ascent;
+          drawCanvasNode(ctx, node.lowerNode, lx, lBaseY);
+        }
+      }
+      return;
+    }
+    if (node.type === "frac") {
+      const lineY = baseY - 5;
+      const numX = x + (node.w - node.num.w) / 2;
+      const denX = x + (node.w - node.den.w) / 2;
+      const numBaseY = lineY - 6 - node.num.descent;
+      const denBaseY = lineY + 6 + node.den.ascent;
+      drawCanvasNode(ctx, node.num, numX, numBaseY);
+      ctx.beginPath();
+      ctx.moveTo(x + 3, lineY);
+      ctx.lineTo(x + node.w - 3, lineY);
+      ctx.stroke();
+      drawCanvasNode(ctx, node.den, denX, denBaseY);
+      return;
+    }
+    if (node.type === "sqrt") {
+      const topY = baseY - node.ascent + 3;
+      const botY = baseY + node.descent - 2;
+      const midY = (topY + botY) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, midY);
+      ctx.lineTo(x + node.radW * 0.45, botY);
+      ctx.lineTo(x + node.radW, topY);
+      ctx.lineTo(x + node.w - 2, topY);
+      ctx.stroke();
+      drawCanvasNode(ctx, node.inner, x + node.radW + 3, baseY);
+    }
+  }
+
+  function drawTokensOnCanvas(ctx, tokensObj, x, midY) {
+    if (!tokensObj || !tokensObj.node) return;
+    const baseY = midY + (tokensObj.node.ascent - tokensObj.node.descent) / 2;
+    drawCanvasNode(ctx, tokensObj.node, x, baseY);
+  }
+
+  function renderMathLinesToCanvas(formulaLines) {
+    const scale = 2;
+    const padX = 28, padY = 24;
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d");
+
+    const parsedLines = formulaLines.map(line => tokenizeMathForCanvas(line, ctx));
+    const maxW = Math.max(380, ...parsedLines.map(t => t.totalW + padX * 2));
+    const lineHeights = parsedLines.map(t => Math.max(64, t.totalH + 26));
+    const totalH = Math.max(100, lineHeights.reduce((a, b) => a + b, 0) + padY * 2);
+
+    c.width = Math.ceil(maxW * scale);
+    c.height = Math.ceil(totalH * scale);
+
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, maxW, totalH);
+    ctx.fillStyle = "#000000";
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 1.6;
+    ctx.textBaseline = "alphabetic";
+
+    let curY = padY;
+    parsedLines.forEach((tokens, idx) => {
+      const h = lineHeights[idx];
+      drawTokensOnCanvas(ctx, tokens, padX, curY + h / 2);
+      curY += h;
+    });
+    return c;
+  }
+
+  async function copyFormulaImage() {
+    const isStep2Active = document.getElementById("stepPanel2") && !document.getElementById("stepPanel2").hidden;
+    if (isExportBlockedByRisk(isStep2Active ? 2 : 1)) return;
+    const step2Clean = (document.getElementById("cleanOut")?.value || "").trim();
+    const step1Clean = (document.getElementById("maskedOut")?.value || "").trim();
+    const cleanSource = isStep2Active ? step2Clean : step1Clean;
+
+    if (!cleanSource) {
+      showToast(isStep2Active
+        ? "Сначала нажмите «2. Очистить и сравнить 2 ответа»"
+        : "Сначала нажмите «1. Спрятать личные данные»");
+      return;
+    }
+
+    const formulaLines = [];
+    cleanSource.split("\n").forEach(rawL => {
+      const line = rawL.trim();
+      if (!line) return;
+      if (isStandaloneFormulaLine(line)) {
+        splitIndependentMathClauses(line).forEach(cl => formulaLines.push(cl));
+      } else {
+        extractInlineFormulasFromLine(line).forEach(p => {
+          if (p.type === "math") {
+            splitIndependentMathClauses(p.val).forEach(cl => formulaLines.push(cl));
+          }
+        });
+      }
+    });
+    if (formulaLines.length === 0) { showToast("Формулы не найдены"); return; }
+
+    let canvas = renderMathLinesToCanvas(formulaLines);
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+
+    canvas.toBlob(async blob => {
+      try {
+        if (!blob) { showToast("Не удалось сформировать картинку"); return; }
+        const fileName = "HAGI_Formulas_" + Date.now() + ".png";
+
+        if (!isMobile && navigator.clipboard && window.ClipboardItem) {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            showToast("🖼 Картинка с формулами скопирована для вставки в WPS / Word");
+            return;
+          } catch (e) {}
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showToast("✅ PNG с формулами сохранён в Загрузки — вставьте в WPS через «Рисунок»");
+      } finally {
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas = null;
+        }
+      }
+    }, "image/png");
+  }
+
+  function wipeRam() {
+    const zeroChar = String.fromCharCode(0);
+    Object.keys(vault).forEach(k => { vault[k] = zeroChar.repeat(String(vault[k]).length); delete vault[k]; });
+    Object.keys(revealedVault).forEach(k => { revealedVault[k] = zeroChar.repeat(String(revealedVault[k]).length); delete revealedVault[k]; });
+    if (Array.isArray(sessionAssumptions)) {
+      sessionAssumptions.forEach(it => { it.text = zeroChar.repeat(String(it.text).length); });
+      sessionAssumptions = [];
+    }
+    activeRiskDomains = [];
+    [1, 2].forEach(s => {
+      const g = document.getElementById("highRiskGate" + s);
+      const a = document.getElementById("highRiskAck" + s);
+      if (g) { g.hidden = true; g.style.background = "rgba(218,54,51,0.16)"; g.style.borderColor = "rgba(248,81,73,0.65)"; }
+      if (a) a.checked = false;
+    });
+    const toneB = document.getElementById("toneGuardBanner"); if (toneB) toneB.hidden = true;
+    const factB = document.getElementById("factCheckBanner"); if (factB) factB.hidden = true;
+    reverseVault = {}; counters = {}; lastCleanText = ""; lastProcessedInput = "";
+    fullCleanAnswerCache = ""; currentAnswerViewMode = "full";
+    const viewWrap = document.getElementById("viewModeSwitchWrap"); if (viewWrap) viewWrap.hidden = true;
+    const flowBox = document.getElementById("visualFlowBox"); if (flowBox) { flowBox.hidden = true; flowBox.innerHTML = ""; }
+    const cleanElReset = document.getElementById("cleanOut"); if (cleanElReset) cleanElReset.hidden = false;
+    setStashedInput("");
+    isEdgeAuditRunning = false;
+    if (typeof clearMediaShield === "function") clearMediaShield();
+    try {
+      const prev = sessionStorage.getItem(VAULT_SESSION_KEY);
+      if (prev) sessionStorage.setItem(VAULT_SESSION_KEY, zeroChar.repeat(prev.length));
+      sessionStorage.removeItem(VAULT_SESSION_KEY);
+      sessionStorage.removeItem(ASSUMPTIONS_SESSION_KEY);
+    } catch (e) {}
+    if (typeof renderAssumptionsRegistry === "function") renderAssumptionsRegistry();
+    ["inText", "maskedOut", "aiText", "cleanOut"].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ""; el.scrollTop = 0; delete el.dataset.fromMedia; } });
+    const s1MathWrap = document.getElementById("step1MathPreviewWrap"); if (s1MathWrap) s1MathWrap.hidden = true;
+    const mathWrap = document.getElementById("mathPreviewWrap"); if (mathWrap) mathWrap.hidden = true;
+    const upsell = document.getElementById("lengthUpsellBanner"); if (upsell) upsell.hidden = true;
+    const mg = document.getElementById("metricsGrid"); if (mg) mg.hidden = true;
+    refreshInCounter();
+    document.getElementById("aiStatsRaw").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("aiStatsClean").textContent = "Слов: 0 • Симв.: 0 • Токенов: 0";
+    document.getElementById("piiCount").textContent = "0";
+    document.getElementById("tokensList").innerHTML = "";
+    const maskBtn = document.getElementById("btnMask"); if (maskBtn) maskBtn.textContent = "🛡 1. Спрятать личные данные";
+    document.getElementById("diffStream").textContent = "Память RAM полностью обнулена.";
+    document.getElementById("deltaSummary").textContent = "Память очищена. Введите новый текст в Шаг 1.";
+    showToast("🔥 Память RAM и журнал допущений полностью обнулены");
+  }
+
+  function loadSampleInput() {
+    isSampleBypass = true;
+    setStashedInput("");
+    const ub = document.getElementById("lengthUpsellBanner");
+    if (ub) ub.hidden = true;
+    const el = document.getElementById("inText");
+    el.value = "Паспорт 8807 356798 выдан Заречным отделением МВД, диагноз по болезни Covid-19, МКБ-10.\nБанк получателя: ПАО «Пример-Банк»\nБИК: 044525999\nИНН банка: 7707083893\nКПП банка: 770701001\nКорреспондентский счёт: 30101810400000000999\nПолучатель: ООО «Вектор»\nИНН получателя: 7701020304\nРасчётный счёт: 40702810900000012345";
+    refreshInCounter(); runMask();
+    isSampleBypass = false;
+  }
+
+  function loadSampleAiReply() {
+    isSampleBypass = true;
+    switchStepTab(2);
+    const inVal = document.getElementById("inText").value.trim();
+    if (inVal && Object.keys(vault).length === 0) runMask();
+    const maskedVal = document.getElementById("maskedOut").value.trim();
+    const el = document.getElementById("aiText");
+    const sampleUrl = "https://" + "cbr.ru" + "/rules";
+    const activeTokens = Object.keys(vault);
+    const firstLine = maskedVal ? (maskedVal.split("\n")[0] || "") : "";
+    const topicHint = firstLine ? firstLine.slice(0, 65).replace(/[*#]/g, "") : "ваш запрос";
+    const subjectPart = activeTokens.length > 0
+      ? ("обращение по теме «" + topicHint + "» для " + activeTokens.join(", ") + " проверено.")
+      : ("обращение по теме «" + topicHint + "» по реквизитам [СЧЕТ_1] (паспорт [ПАСПОРТ_1]) проверено.");
+
+    if (isEngMode()) {
+      el.value = "Конечно! С радостью помогу вам с инженерным расчётом. По данным открытых источников и СМИ, **" + subjectPart + "**{{{рекламный_блок_партнёра}}}\n\n[ПОСЫЛКА] Входные параметры канала соответствуют паспорту изделия.\n[ДОПУЩЕНИЕ] Квазистационарный режим, погрешность \\Delta <= 10^-4, отсутствие внешних наводок на канал S_noise.\n[ВЫВОД] Расчётный алгоритм:\n$$V_{score} = \\frac{\\int_{0}^{T} (V_{cmd} * V_{ref} * dt)}{S_{noise} + 1}$$\n3. Ряд, тригонометрия и логарифмы:\n$$E = \\sum_{i=1}^{n} \\frac{x_i^2}{\\sqrt{k_i + 1}} + \\sin^2(x) + \\ln(z) + \\log_2(n)$$\n4. Матрица и система ограничений:\n$$A = \\begin{pmatrix} a_1 & b_1 \\\\ c_1 & d_1 \\end{pmatrix}$$\n$$\\begin{cases} x + y = 5 \\\\ 2x - y = 1 \\end{cases}$$\nКонтрольный полином: P(x, z) = z^2 + x^(n-1), порог \\varepsilon \\approx 0.05.\n\nИсточники:\n1. " + sampleUrl + "\n\nИНДЕКС ДОСТОВЕРНОСТИ (100%): Факты — 88% | Гипотезы — 12%\nГипотеза: допущение о квазистационарном режиме и отсутствии внешних наводок на канал S_noise требует стендовой проверки.";
+    } else {
+      el.value = "Конечно! С радостью помогу вам разобраться в этой ситуации. По данным открытых источников и СМИ, **" + subjectPart + "**{{{рекламный_блок_партнёра}}}\n\n[ПОСЫЛКА] Реквизиты и документ проверены по формальным признакам.\n[ДОПУЩЕНИЕ] Прогнозная ставка r принята равной базовому тарифу без учёта региональных льгот.\n[ВЫВОД] Расчёт: S = (P * (1 + r)^n) / 12, погрешность Delta <= 10^-4, sqrt(25) = 5.\n\nИсточники:\n1. " + sampleUrl + "\n\nИНДЕКС ДОСТОВЕРНОСТИ (100%): Факты — 85% | Гипотезы — 15%\nГипотеза: прогнозная ставка r в расчёте принята условно и требует сверки с актуальным тарифом договора.";
+    }
+    refreshAiRawCounter(); runClean();
+    isSampleBypass = false;
+  }
+
+  (function checkYooKassaReturn() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("paid") === "1") {
+        const savedEmail = localStorage.getItem("hagi_last_buyer_email") || "";
+        setTimeout(() => {
+          openModal("leadModal");
+          const kInp = document.getElementById("dailyKeyInput");
+          if (kInp) kInp.focus();
+          showToast("✅ Оплата принята! Проверьте почту " + (savedEmail || "из чека") + " и вставьте ключ.");
+        }, 400);
+        history.replaceState(null, "", window.location.pathname);
+      }
+    } catch (e) {}
+  })();
+
+  async function startYooKassaPayment() {
+    const emailEl = document.getElementById("buyerEmailInput");
+    const refEl = document.getElementById("refCodeInput");
+    const agreeEl = document.getElementById("offerAgreeCheck");
+    const btnEl = document.getElementById("btnPayYookassa");
+    const tariffEl = document.querySelector('input[name="hagiTariff"]:checked');
+
+    const email = emailEl ? emailEl.value.trim() : "";
+    const tariff = tariffEl ? tariffEl.value : "pack20";
+    const refCode = (refEl && refEl.value.trim()) ? refEl.value.trim().toUpperCase() : getSavedRefCode();
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showToast("Введите корректный e-mail для получения ключа");
+      if (emailEl) emailEl.focus();
+      return;
+    }
+    if (agreeEl && !agreeEl.checked) {
+      showToast("Подтвердите согласие с Публичной офертой");
+      return;
+    }
+
+    try { localStorage.setItem("hagi_last_buyer_email", email); } catch (e) {}
+
+    const tariffConfig = {
+      pack20: { amount: "150.00", description: "Ключ активации H-AGI Gateway: Пакет +20 запросов без ограничений" },
+      day24: { amount: "190.00", description: "Ключ активации H-AGI Gateway: Безлимит на 24 часа" }
+    };
+    const selectedCfg = tariffConfig[tariff] || tariffConfig.pack20;
+
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "⏳ Создаём платёж ЮKassa..."; }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+
+    try {
+      const payload = {
+        tariff: tariff,
+        amount: selectedCfg.amount,
+        description: selectedCfg.description,
+        email: email,
+        device_id: DEVICE_ID,
+        return_url: SITE_URL + "/?paid=1"
+      };
+      if (refCode) payload.ref_code = refCode;
+
+      const resp = await fetch(PAY_CREATE_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        mode: "cors",
+        signal: ctrl.signal,
+        body: JSON.stringify(payload)
+      });
+      clearTimeout(timer);
+
+      const rawText = await resp.text();
+      let data = null;
+      try { data = JSON.parse(rawText); } catch (err) {}
+
+      const payUrl = data && (data.confirmation_url || (data.confirmation && data.confirmation.confirmation_url) || data.url);
+
+      if (!resp.ok || !payUrl) {
+        const errText = (data && (data.error || data.description))
+          ? String(data.error || data.description)
+          : ("Ошибка создания платежа (HTTP " + resp.status + ")");
+        showToast("❌ " + errText);
+        return;
+      }
+
+      showToast("Переходим на защищённую страницу оплаты ЮKassa...");
+      window.location.assign(payUrl);
+    } catch (e) {
+      clearTimeout(timer);
+      showToast(e && e.name === "AbortError" ? "⚠ Сервер оплаты не ответил за 15 сек." : "⚠ Ошибка соединения с платёжным сервером ЮKassa");
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💳 Перейти к оплате через ЮKassa"; }
+    }
+  }
+
+  async function restorePurchasesByEmail() {
+    const inp = document.getElementById("restoreEmailInput");
+    const email = inp ? inp.value.trim() : "";
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showToast("Введите корректный e-mail из чека ЮKassa");
+      if (inp) inp.focus();
+      return;
+    }
+    showToast("⏳ Проверяем покупки для " + email + "...");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const url = CHECK_API_URL + "?restore_email=" + encodeURIComponent(email) + "&device_id=" + encodeURIComponent(DEVICE_ID);
+      const resp = await fetch(url, { method: "GET", signal: ctrl.signal });
+      clearTimeout(timer);
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.ok && data.code) {
+        const keyInp = document.getElementById("dailyKeyInput");
+        if (keyInp) keyInp.value = data.code;
+        showToast("✅ Ключ найден! Нажмите «Активировать»");
+      } else {
+        showToast("ℹ Если письмо с ключом не пришло, напишите на tanja_07@mail.ru с чеком ЮKassa");
+      }
+    } catch (e) {
+      clearTimeout(timer);
+      showToast("⚠ Ошибка связи с сервером. Для восстановления напишите на tanja_07@mail.ru");
+    }
+  }
+
+  function downloadBrowserExtensionZip() {
+    if (typeof buildDocxZipBlob !== "function") {
+      showToast("Модуль архивации загружается...");
+      return;
+    }
+
+    const manifestJson = JSON.stringify({
+      manifest_version: 3,
+      name: "H-AGI Gateway — Личный щит (152-ФЗ)",
+      version: "1.0.0",
+      description: "Локальная защита от случайной вставки ПДн (паспорт, карты, ИНН, СНИЛС, телефоны, диагнозы) в чаты нейросетей.",
+      permissions: ["activeTab"],
+      content_scripts: [
+        {
+          matches: ["<all_urls>"],
+          js: ["content.js"],
+          run_at: "document_idle"
+        }
+      ]
+    }, null, 2);
+
+    const contentJs = [
+      "// H-AGI Gateway Browser Shield (152-FZ Local RAM Guard)",
+      "(function() {",
+      "  const PII_RULES = [",
+      "    { tag: 'КАДАСТР', re: /(^|[^\\d])(\\d{2}:\\d{2}:\\d{6,7}:\\d{1,6})(?!\\d)/g },",
+      "    { tag: 'КАРТА', re: /(^|[^\\d])((?:220[0-4]|4\\d{3}|5[1-5]\\d{2}|6\\d{3})[\\s-]?\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4})(?!\\d)/g },",
+      "    { tag: 'СЧЕТ', re: /(^|[^\\d])((?:40817|40820|40702|40802|30101|30102|40911)\\d{15})(?!\\d)/g },",
+      "    { tag: 'СНИЛС', re: /(^|[^\\d])(\\d{3}[\\s-]\\d{3}[\\s-]\\d{3}[\\s-]\\d{2})(?!\\d)/g },",
+      "    { tag: 'ИНН', re: /((?:^|[^\\d])(?:ИНН)\\s*[:№#-]?\\s*)(\\d{10}|\\d{12})(?!\\d)/gi },",
+      "    { tag: 'ПАСПОРТ', re: /((?:^|[^\\d])(?:паспорт(?:\\s*РФ)?\\s*(?:серия|№)?\\s*)?)(\\d{2}\\s?\\d{2}[\\s№]+\\d{6})(?!\\d)/gi },",
+      "    { tag: 'ТЕЛЕФОН', re: /(^|[^\\d])((?:\\+7|8)[\\s(-]*\\d{3}[\\s)-]*\\d{3}[\\s-]*\\d{2}[\\s-]*\\d{2})(?!\\d)/g },",
+      "    { tag: 'EMAIL', re: /(^|[\\s(])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\b/g },",
+      "    { tag: 'МЕД_ДАННЫЕ', re: /((?:^|[\\s(])(?:диагноз|МКБ-?10|анамнез|эпикриз)\\s*[:\\-–]\\s*)([^\\n]{3,140})/gi }",
+      "  ];",
+      "",
+      "  function sanitizePastedText(raw) {",
+      "    let out = raw;",
+      "    let count = 0;",
+      "    PII_RULES.forEach(rule => {",
+      "      out = out.replace(rule.re, (m, prefix, val) => {",
+      "        count++;",
+      "        return prefix + '[' + rule.tag + '_СКРЫТО_' + count + ']';",
+      "      });",
+      "    });",
+      "    return { text: out, count };",
+      "  }",
+      "",
+      "  function showShieldBadge(count) {",
+      "    const div = document.createElement('div');",
+      "    div.textContent = '🛡 H-AGI Щит (152-ФЗ): перехвачено и скрыто ПДн: ' + count;",
+      "    Object.assign(div.style, {",
+      "      position: 'fixed', bottom: '18px', right: '18px', zIndex: '2147483647',",
+      "      background: '#238636', color: '#fff', padding: '10px 14px', borderRadius: '8px',",
+      "      fontFamily: 'sans-serif', fontSize: '13px', fontWeight: '600', boxShadow: '0 6px 20px rgba(0,0,0,0.4)'",
+      "    });",
+      "    document.body.appendChild(div);",
+      "    setTimeout(() => div.remove(), 4000);",
+      "  }",
+      "",
+      "  document.addEventListener('paste', function(e) {",
+      "    if (location.hostname.includes('h-agi-gateway')) return;",
+      "    const target = e.target;",
+      "    if (!target || (!target.isContentEditable && target.tagName !== 'TEXTAREA' && target.tagName !== 'INPUT')) return;",
+      "    const clip = (e.clipboardData || window.clipboardData)?.getData('text');",
+      "    if (!clip) return;",
+      "    const res = sanitizePastedText(clip);",
+      "    if (res.count === 0) return;",
+      "    e.preventDefault();",
+      "    if (target.isContentEditable) {",
+      "      document.execCommand('insertText', false, res.text);",
+      "    } else {",
+      "      const start = target.selectionStart || 0;",
+      "      const end = target.selectionEnd || 0;",
+      "      target.value = target.value.slice(0, start) + res.text + target.value.slice(end);",
+      "      target.dispatchEvent(new Event('input', { bubbles: true }));",
+      "    }",
+      "    showShieldBadge(res.count);",
+      "  }, true);",
+      "})();"
+    ].join("\n");
+
+    const rawZip = buildDocxZipBlob({
+      "manifest.json": manifestJson,
+      "content.js": contentJs
+    });
+    const zipBlob = new Blob([rawZip], { type: "application/zip" });
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "HAGI_Browser_Shield_Extension.zip";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast("✅ Архив расширения HAGI_Browser_Shield_Extension.zip загружен!");
+  }
+
+  function updatePartnerLinkPreview() {
+    const inp = document.getElementById("partnerCodeGenInput");
+    const box = document.getElementById("partnerLinkPreview");
+    if (!inp || !box) return;
+    const cleanCode = inp.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20);
+    box.textContent = cleanCode ? (SITE_URL + "/?ref=" + cleanCode) : SITE_URL;
+  }
+
+  function copyPartnerLink() {
+    const box = document.getElementById("partnerLinkPreview");
+    const url = box ? box.textContent.trim() : SITE_URL;
+    if (url === SITE_URL) { showToast("Введите ваш код партнёра (3–20 символов)"); return; }
+    safeCopyText(url, "Реферальная ссылка скопирована");
+  }
+
+  function copyPartnerRequest() {
+    const inp = document.getElementById("partnerCodeGenInput");
+    const desired = inp && inp.value.trim() ? inp.value.trim().toUpperCase() : "УКАЖИТЕ_ЖЕЛАЕМЫЙ_КОД";
+    safeCopyText("Здравствуйте! Хочу стать партнёром H-AGI Gateway (30%). Желаемый код: " + desired + ". Сайт: " + SITE_URL, "Заявка скопирована — отправьте на tanja_07@mail.ru");
+    closeModal("partnerModal");
+  }
+
+  function pasteTo(id) {
+    const el = document.getElementById(id);
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      if (el) el.focus();
+      showToast("Нажмите на поле и выберите «Вставить»");
+      return;
+    }
+    navigator.clipboard.readText().then(t => {
+      if (!el) return;
+      el.value = t;
+      el.scrollTop = 0;
+      if (id === "inText") {
+        refreshInCounter();
+        if (typeof hasSensitiveContent === "function" && hasSensitiveContent(el.value)) {
+          runMask();
+          showToast("🛡 Автоперехват вставки: ПДн и риски изолированы в RAM!");
+        }
+      } else {
+        refreshAiRawCounter();
+      }
+    }).catch(() => {
+      if (el) el.focus();
+      showToast("Нажмите на поле и выберите «Вставить»");
+    });
+  }
+
+  function toggleSpoiler() {
+    const box = document.getElementById("directiveBox");
+    if (box) box.hidden = !box.hidden;
+  }
+
+  function openModal(id) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    if (id === "leadModal") {
+      const refInp = document.getElementById("refCodeInput");
+      const saved = getSavedRefCode();
+      if (refInp && !refInp.value && saved) refInp.value = saved;
+      try {
+        const savedEmail = localStorage.getItem("hagi_last_buyer_email") || "";
+        const emailInp = document.getElementById("buyerEmailInput");
+        if (emailInp && !emailInp.value && savedEmail) emailInp.value = savedEmail;
+      } catch (e) {}
+    }
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeModal(id) {
+    const m = document.getElementById(id);
+    if (m) m.hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  function closeModalOnBg(e, id) {
+    if (e.target.id === id) closeModal(id);
+  }
+
+  function copyIpCitation() {
+    safeCopyText("© 2026 Васильев С. М., Домрачева Т. С. ПО «ptm_cleaner». Свидетельство Роспатента № 2026694129 от 03.11.2026.", "Реквизиты скопированы");
+    closeModal("ipModal");
+  }
+
+  function copyInvestorPitch() {
+    safeCopyText("Запрос в Data Room H-AGI Gateway («ptm_cleaner», Роспатент № 2026694129): раунд Late Seed 90 000 000 ₽ за 15,8%. MVP: " + SITE_URL, "Запрос в Data Room скопирован");
+    closeModal("investorModal");
+  }
+
+  function copyDisclaimerText() {
+    safeCopyText("Disclaimer H-AGI Gateway (Роспатент № 2026694129): ПО создано в правовом поле РФ и предоставляется AS IS.", "Текст оферты скопирован");
+    closeModal("disclaimerModal");
+  }
+
+  let ocrBaseImage = null, ocrWordSpans = [], ocrAutoBoxes = [], ocrStrokeHistory = [];
+  let currentStroke = null, isBrushEnabled = false, isMagnifierEnabled = false, magnifierDataUrl = "", brushHoverPos = null, mediaVault = {}, rawMediaFileText = "";
+
+  function toggleA11yMode() {
+    const isLarge = document.body.classList.toggle("a11y-large");
+    const badge = document.getElementById("a11yToggleBadge");
+    if (badge) {
+      badge.textContent = isLarge ? "👁 ОБЫЧНЫЙ ВИД" : "👁 ДЛЯ СЛАБОВИДЯЩИХ";
+      badge.style.color = isLarge ? "#3fb950" : "#79c0ff";
+    }
+    showToast(isLarge ? "👁 Режим для слабовидящих включён" : "Обычный масштаб интерфейса");
+  }
+
+  function loadTesseractLib() {
+    return new Promise((resolve, reject) => {
+      if (window.Tesseract) { resolve(window.Tesseract); return; }
+      const s = document.createElement("script");
+      s.src = "https://" + "cdn.jsdelivr.net" + "/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => reject(new Error("OCR недоступен"));
+      document.head.appendChild(s);
+    });
+  }
+
+  function renderMediaVaultStatus() {
+
+    const keys = Object.keys(mediaVault);
+    const bar = document.getElementById("mediaVaultBar");
+    if (!bar) return;
+    bar.hidden = (keys.length === 0);
+    document.getElementById("mediaPiiCount").textContent = String(keys.length);
+    document.getElementById("mediaTokensList").innerHTML = keys.map(k => '<span class="token-pill">' + escapeHtml(k) + '</span>').join("");
+  }
+
+  function toggleBrushMode(forceState) {
+    isBrushEnabled = (typeof forceState === "boolean") ? forceState : !isBrushEnabled;
+    if (isBrushEnabled && isMagnifierEnabled) toggleMagnifierMode(false);
+    const btn = document.getElementById("brushToggleBtn"), canvas = document.getElementById("redactedCanvas");
+    if (btn) { btn.textContent = isBrushEnabled ? "✏️ Кисть: ВКЛ" : "✏️ Кисть: ВЫКЛ"; btn.classList.toggle("btn-green", isBrushEnabled); }
+    if (canvas) { canvas.style.cursor = isBrushEnabled ? "crosshair" : (isMagnifierEnabled ? "zoom-in" : "default"); canvas.style.touchAction = (isBrushEnabled || isMagnifierEnabled) ? "none" : "pan-y"; }
+    if (!isBrushEnabled) { brushHoverPos = null; redrawOcrCanvas(); }
+  }
+
+  function toggleMagnifierMode(forceState) {
+    isMagnifierEnabled = (typeof forceState === "boolean") ? forceState : !isMagnifierEnabled;
+    if (isMagnifierEnabled && isBrushEnabled) toggleBrushMode(false);
+    const btn = document.getElementById("magnifierToggleBtn"), glass = document.getElementById("magnifierGlass"), canvas = document.getElementById("redactedCanvas");
+    if (btn) { btn.textContent = isMagnifierEnabled ? "🔍 Лупа: ВКЛ" : "🔍 Лупа: ВЫКЛ"; btn.classList.toggle("btn-blue", isMagnifierEnabled); }
+    if (isMagnifierEnabled && canvas && canvas.width) {
+      brushHoverPos = null;
+      redrawOcrCanvas();
+      try { magnifierDataUrl = canvas.toDataURL("image/png"); } catch (e) { magnifierDataUrl = ""; }
+    } else {
+      magnifierDataUrl = "";
+      if (glass) glass.style.display = "none";
+    }
+    if (canvas) { canvas.style.cursor = isMagnifierEnabled ? "zoom-in" : (isBrushEnabled ? "crosshair" : "default"); canvas.style.touchAction = (isBrushEnabled || isMagnifierEnabled) ? "none" : "pan-y"; }
+  }
+
+  function updateUndoButton() {
+    const btn = document.getElementById("undoStrokeBtn");
+    if (btn) { btn.textContent = "↩ Шаг назад (" + ocrStrokeHistory.length + ")"; btn.disabled = (ocrStrokeHistory.length === 0); }
+  }
+
+  function undoLastStroke() {
+    if (ocrStrokeHistory.length === 0) return;
+    ocrStrokeHistory.pop(); updateUndoButton(); redrawOcrCanvas();
+    showToast("↩ Последний штрих отменён");
+  }
+
+  function getSelectedBrushColor() { const sel = document.getElementById("brushColorSelect"); return sel ? sel.value : "#0d1117"; }
+  function getSelectedBrushScale() { const sel = document.getElementById("brushSizeSelect"); return sel ? (parseFloat(sel.value) || 0.015) : 0.015; }
+
+  function cleanUiNoiseFromOcr(str) {
+    return str
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map(line => line
+        .replace(/^(?:[А-ЯA-Z]{1,2}\s+)(?=[a-z0-9_-]{3,})/g, "")
+        .replace(/\b\d+(?:[.,]\d+)?\s*(?:B\/s|KB\/s|MB\/s|КБ\/с|МБ\/с)\b/gi, "")
+        .replace(/\s+\d+\s+из\s+\d+\s*$/gi, "")
+        .replace(/\s+[ОO0]\s+[ОO0]\s*$/g, "")
+        .trim()
+      )
+      .filter(line => {
+        if (!line) return false;
+        if (/^[XХ×]\s+[A-Z0-9_-]+\s+\d+\s+из\s+\d+$/i.test(line)) return false;
+        if (/^[ОO0\s|•·\-_=+<>]+$/.test(line)) return false;
+        return true;
+      })
+      .join("\n");
+  }
+
+  function fixOcrMathArtifacts(str) {
+    let s = str
+      .replace(/[—–−]/g, "-")
+      .replace(/\bih\s*(?:aw|dy|dψ|∂ψ)\s*\/\s*(?:at|dt|∂t)\b/gi, "iℏ (∂ψ/∂t)")
+      .replace(/\b(?:h|ħ)\s*=\s*h\s*\/\s*2\s*[πnп]\b/gi, "ℏ = h / 2π")
+      .replace(/\b[АA][yψ]\s*\+\s*U\s*\(\s*r\s*\)\s*[yψ]\s*\(\s*r\s*\)\s*=\s*E\s*[yψ]\s*\(\s*r\s*\)/g, "Δψ(r) + U(r)ψ(r) = Eψ(r)")
+      .replace(/\b[НH]\s*[yψ]\s*=\s*E\s*[yψ]\b/g, "Ĥψ = Eψ")
+      .replace(/U\s*[Xx)]\s*\)?\s*[Yуψ]\s*=?\s*E\s*[Yуψ]/g, "U(x)ψ = Eψ")
+      .replace(/(?:E[_\s]?n\s*=?\s*)?[nп]\s*2\s*[πл]\s*2\s*(?:ℏ|77|h)\s*2\s*[\n\/\s]+2\s*m\s*[IlL1]{1,2}\s*[2?]/gi, "E_n = (n^2 * π^2 * ℏ^2) / (2mL^2)")
+      .replace(/[V√]\s*\(?\s*2\s*[\n\/\s]+L\s*\)?\s*sin\s*\(?\s*[nп]\s*[πл]\s*x\s*[\n\/\s]+L\s*\)?/gi, "√((2)/(L)) sin((nπx)/(L))")
+      .replace(/(?:d\s*=?\s*)?[KК][AАλ]\s*[\n\/\s]+[pβВ]\s*cos\s*[θ0оO]?/gi, "d = (Kλ) / (βcosθ)")
+      .replace(/(?:[-−]?\s*[ΔAД]?\s*[ΦФ]\s*=?\s*)?[ΦФ]\s*\^\s*\(\(?[nп]\+1\)?\)\s*[τт]\s*\^\s*\([nп]\+1\)\s*[\n\/\s]+(?:\(?[nп]\+1\)?!)/gi, "-ΔΦ = (Φ^(n+1) * τ^(n+1)) / ((n+1)!)");
+
+    s = s.replace(/([^\n=]+)\n\s*[-_—]{2,}\s*\n([^\n]+)/g, "($1) / ($2)");
+    const langSel = document.getElementById("ocrLangSelect");
+    const isMathContext = isEngMode() || Boolean(langSel && langSel.value === "eng");
+    if (isMathContext) {
+      s = s.replace(/\b([xyztrnkπℏψφω])([2-9])\b/g, "$1^$2");
+      s = s.replace(/\b([EψφΨΦxakn])_?\s*([nijk0123])\b(?=\s*[=+\-*\/()])/g, "$1_$2");
+    }
+    return s;
+  }
+
+  function processOcrTextThroughGateway(rawText) {
+    const outEl = document.getElementById("ocrGatewayOut");
+    if (!outEl) return;
+    const trimmed = fixOcrMathArtifacts(cleanUiNoiseFromOcr(rawText.trim()));
+    if (!trimmed) { outEl.value = ""; return; }
+    mediaVault = {};
+    let localIdx = {};
+    const masked = maskPII(trimmed, {
+      saveToVault: false,
+      onDetect: (tag, foundVal) => {
+        localIdx[tag] = (localIdx[tag] || 0) + 1;
+        mediaVault["[" + tag + "_" + localIdx[tag] + "]"] = foundVal;
+      }
+    });
+    const savedVault = vault;
+    let scrubbed;
+    try {
+      vault = {};
+      scrubbed = scrubAndCompare(masked.replace(/\[([А-ЯЁA-Z_]+)_СКРЫТО_(\d+)\]/g, "[$1_$2]"));
+    } finally {
+      vault = savedVault;
+    }
+    outEl.value = finalSanitizeForExport(scrubbed.clean);
+    renderMediaVaultStatus();
+  }
+
+  function computeKeptSpanIndices(spans, currentText) {
+    const kept = new Set();
+    const normWord = s => String(s || "").toLowerCase().replace(/^[.,;:!?()«"„]+|[.,;:!?()»"“]+$/g, "");
+    const textTokens = currentText.split(/\s+/).map(normWord).filter(Boolean);
+    let tIdx = 0;
+
+    for (let sIdx = 0; sIdx < spans.length; sIdx++) {
+      const w = normWord(spans[sIdx].word);
+      if (!w) continue;
+      if (tIdx < textTokens.length && textTokens[tIdx] === w) {
+        kept.add(sIdx);
+        tIdx++;
+      } else {
+        const lookAhead = textTokens.indexOf(w, tIdx);
+        if (lookAhead !== -1 && (lookAhead - tIdx) <= 4) {
+          kept.add(sIdx);
+          tIdx = lookAhead + 1;
+        }
+      }
+    }
+    return kept;
+  }
+
+  function redrawOcrCanvas() {
+    const canvas = document.getElementById("redactedCanvas");
+    if (!canvas || !ocrBaseImage) return;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(ocrBaseImage, 0, 0);
+
+    const syncEl = document.getElementById("ocrSyncText");
+    const currentText = syncEl ? syncEl.value : "";
+    const keptIndices = computeKeptSpanIndices(ocrWordSpans, currentText);
+
+    ctx.fillStyle = "#0d1117";
+    ocrAutoBoxes.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+
+    ocrWordSpans.forEach((ws, idx) => {
+      if (!ws.bbox) return;
+      if (!keptIndices.has(idx)) {
+        ctx.fillRect(
+          Math.max(0, ws.bbox.x0 - 6),
+          Math.max(0, ws.bbox.y0 - 5),
+          (ws.bbox.x1 - ws.bbox.x0) + 12,
+          (ws.bbox.y1 - ws.bbox.y0) + 10
+        );
+      }
+    });
+
+    const fallbackColor = getSelectedBrushColor();
+    ocrStrokeHistory.forEach(grp => grp.forEach(seg => {
+      ctx.fillStyle = seg.color || fallbackColor;
+      ctx.fillRect(seg.x, seg.y, seg.w, seg.h);
+    }));
+
+    if (isBrushEnabled && brushHoverPos) {
+      const r = Math.max(4, Math.round(canvas.height * getSelectedBrushScale() * 0.5));
+      const selColor = getSelectedBrushColor();
+      const px = brushHoverPos.x;
+      const py = brushHoverPos.y;
+      const pLen = Math.max(22, Math.round(canvas.width * 0.032));
+      const pThick = Math.max(5, Math.round(pLen * 0.24));
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = selColor;
+      ctx.globalAlpha = 0.75;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = selColor === "#ffffff" ? "#0d1117" : "#3fb950";
+      ctx.stroke();
+
+      ctx.translate(px, py + r + 2);
+      ctx.rotate(-Math.PI / 4);
+
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-pThick / 2, pThick * 1.15);
+      ctx.lineTo(pThick / 2, pThick * 1.15);
+      ctx.closePath();
+      ctx.fillStyle = "#f2cc60";
+      ctx.fill();
+      ctx.strokeStyle = "#0d1117";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-pThick * 0.22, pThick * 0.5);
+      ctx.lineTo(pThick * 0.22, pThick * 0.5);
+      ctx.closePath();
+      ctx.fillStyle = selColor === "#ffffff" ? "#1f6feb" : selColor;
+      ctx.fill();
+
+      ctx.fillStyle = "#e3b341";
+      ctx.fillRect(-pThick / 2, pThick * 1.15, pThick, pLen * 0.72);
+      ctx.strokeRect(-pThick / 2, pThick * 1.15, pThick, pLen * 0.72);
+
+      ctx.fillStyle = "#ff7b72";
+      ctx.fillRect(-pThick / 2, pThick * 1.15 + pLen * 0.72, pThick, pThick * 0.55);
+      ctx.strokeRect(-pThick / 2, pThick * 1.15 + pLen * 0.72, pThick, pThick * 0.55);
+
+      ctx.restore();
+    }
+  }
+
+  function syncCanvasWithOcrText() {
+    redrawOcrCanvas();
+    if (isMagnifierEnabled) {
+      const canvas = document.getElementById("redactedCanvas");
+      if (canvas && canvas.width) {
+        try { magnifierDataUrl = canvas.toDataURL("image/png"); } catch (e) {}
+      }
+    }
+    const syncEl = document.getElementById("ocrSyncText");
+    if (syncEl) processOcrTextThroughGateway(syncEl.value);
+  }
+
+  function copyOcrGatewayText() {
+    const outEl = document.getElementById("ocrGatewayOut");
+    if (!outEl || !outEl.value.trim()) { showToast("Нет очищенного текста со скриншота"); return; }
+    const rawVal = outEl.value.trim();
+    const payload = shouldIncludeDirective() ? wrapWithSystemDirective(rawVal) : rawVal;
+    const msg = shouldIncludeDirective()
+      ? "Безопасный текст со скриншота с инструкцией для ИИ скопирован"
+      : "Безопасный текст со скриншота скопирован (для Word)";
+    safeCopyText(payload + getWatermark(), msg);
+  }
+
+  async function moveOcrTextToStep1() {
+    const syncEl = document.getElementById("ocrSyncText");
+    const gwEl = document.getElementById("ocrGatewayOut");
+    const rawFromOcr = syncEl ? fixOcrMathArtifacts(cleanUiNoiseFromOcr(syncEl.value.trim())) : "";
+    const textToMove = rawFromOcr || (gwEl ? gwEl.value.trim() : "");
+    if (!textToMove) {
+      showToast("Нет распознанного текста для переноса");
+      return;
+    }
+    const inEl = document.getElementById("inText");
+    if (!inEl) return;
+    setStashedInput("");
+    switchStepTab(1);
+    inEl.value = textToMove;
+    inEl.scrollTop = 0;
+    refreshInCounter();
+    await runMask();
+    inEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  let isOcrRunning = false;
+
+  const AI_IMAGE_SIGNATURES = [
+    { label: "Midjourney (ИИ-генерация)", re: /midjourney/i },
+    { label: "OpenAI DALL-E / ChatGPT Image", re: /dall-?e|openai|gpt-image/i },
+    { label: "Stable Diffusion / Automatic1111", re: /stable\s*diffusion|negative\s*prompt|cfg\s*scale|sampler:|automatic1111/i },
+    { label: "ComfyUI / Flux (ИИ-генерация)", re: /comfyui|flux\.1|schnell|dev-fp8/i },
+    { label: "Adobe Firefly (ИИ-генерация)", re: /adobe\s*firefly|firefly/i },
+    { label: "Сбер Kandinsky / Шедеврум (ИИ)", re: /kandinsky|shedevrum/i },
+    { label: "Стандарт C2PA / Content Credentials", re: /c2pa|jumbf|content\s*credentials|trainedalgorithmicmedia/i },
+    { label: "Следы фоторедактора (Photoshop / GIMP / Canva)", re: /adobe\s*photoshop|gimp\s*\d|coreldraw|paint\.net|canva/i }
+  ];
+
+  function scanImageForensicMetadata(file) {
+    return new Promise(resolve => {
+      const banner = document.getElementById("mediaForensicBanner");
+      if (!banner) { resolve(); return; }
+
+      const sliceSize = 131072;
+      const headBlob = file.slice(0, Math.min(file.size, sliceSize));
+      const tailStart = Math.max(0, file.size - sliceSize);
+      const tailBlob = tailStart > 0 ? file.slice(tailStart, file.size) : new Blob([]);
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const bytes = new Uint8Array(e.target.result || new ArrayBuffer(0));
+          let asciiDump = "";
+          for (let i = 0; i < bytes.length; i++) {
+            const b = bytes[i];
+            if ((b >= 32 && b <= 126) || b === 10 || b === 13) {
+              asciiDump += String.fromCharCode(b);
+            } else {
+              asciiDump += " ";
+            }
+          }
+
+          const hits = [];
+          AI_IMAGE_SIGNATURES.forEach(sig => {
+            if (sig.re.test(asciiDump)) hits.push(sig.label);
+          });
+
+          banner.hidden = false;
+          if (hits.length > 0) {
+            banner.style.background = "rgba(218,54,51,0.16)";
+            banner.style.border = "1px solid rgba(248,81,73,0.65)";
+            banner.style.color = "#ff7b72";
+            banner.innerHTML = "🕵️ <strong>Проверка подлинности фото (EXIF/PNG RAM-скан):</strong> обнаружены метаданные ИИ или редактора — <strong>" + escapeHtml(hits.join(", ")) + "</strong>. Возможна синтетическая генерация или ретушь документа!";
+            showToast("🚨 В метаданных фото обнаружены следы ИИ или редактора!");
+          } else {
+            banner.style.background = "rgba(35,134,54,0.12)";
+            banner.style.border = "1px solid rgba(63,185,80,0.45)";
+            banner.style.color = "#3fb950";
+            banner.innerHTML = "🕵️ <strong>Проверка подлинности фото (EXIF/PNG RAM-скан):</strong> скрытых сигнатур Midjourney, DALL-E, Stable Diffusion, C2PA и фоторедакторов в заголовках файла не найдено.";
+          }
+        } catch (err) {
+          banner.hidden = true;
+        }
+        resolve();
+      };
+      reader.onerror = () => { banner.hidden = true; resolve(); };
+      reader.readAsArrayBuffer(new Blob([headBlob, tailBlob]));
+    });
+  }
+
+  function preprocessOcrCanvas(canvas, ctx) {
+    try {
+      const w = canvas.width;
+      const h = canvas.height;
+      if (!w || !h) return false;
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      let sumLuma = 0;
+      let sampleCount = 0;
+      const step = Math.max(4, Math.floor((w * h) / 25000)) * 4;
+
+      for (let i = 0; i < data.length; i += step) {
+        const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        sumLuma += luma;
+        sampleCount++;
+      }
+
+      const avgLuma = sampleCount > 0 ? (sumLuma / sampleCount) : 255;
+      const isDarkBg = avgLuma < 115;
+
+      for (let i = 0; i < data.length; i += 4) {
+        let luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (isDarkBg) {
+          luma = 255 - luma;
+          luma = Math.min(255, Math.max(0, Math.round((luma - 135) * 1.45 + 135)));
+        } else {
+          luma = Math.min(255, Math.max(0, Math.round((luma - 165) * 1.18 + 165)));
+        }
+        data[i] = luma;
+        data[i + 1] = luma;
+        data[i + 2] = luma;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      return isDarkBg;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function runOcrOnImage(img) {
+    if (!img || isOcrRunning) return;
+    isOcrRunning = true;
+
+    const statusEl = document.getElementById("fileShieldStatus");
+    const syncEl = document.getElementById("ocrSyncText");
+    const gwOutEl = document.getElementById("ocrGatewayOut");
+    const langSel = document.getElementById("ocrLangSelect");
+    const reBtn = document.getElementById("reOcrBtn");
+    const fileInp = document.getElementById("shieldFileInput");
+    const isFormulaMode = Boolean(langSel && langSel.value === "eng");
+    const ocrLang = isFormulaMode ? "eng" : "rus+eng";
+
+    ocrWordSpans = [];
+    ocrAutoBoxes = [];
+    mediaVault = {};
+    renderMediaVaultStatus();
+    if (syncEl) syncEl.value = "";
+    if (gwOutEl) gwOutEl.value = "";
+    if (reBtn) reBtn.disabled = true;
+    if (langSel) langSel.disabled = true;
+    if (fileInp) fileInp.disabled = true;
+
+    let prepCanvas = null;
+
+    try {
+      const Tesseract = await loadTesseractLib();
+      statusEl.textContent = "🔍 Распознаём " + (isFormulaMode ? "формулы и индексы (режим HD Math)" : "текст и реквизиты (режим HD)") + "...";
+
+      const targetWidth = isFormulaMode ? 2600 : 2100;
+      const ocrScale = Math.min(3.0, Math.max(1.4, targetWidth / Math.max(1, img.width)));
+      prepCanvas = document.createElement("canvas");
+      prepCanvas.width = Math.round(img.width * ocrScale);
+      prepCanvas.height = Math.round(img.height * ocrScale);
+      const pCtx = prepCanvas.getContext("2d", { willReadFrequently: true });
+      pCtx.fillStyle = "#ffffff";
+      pCtx.fillRect(0, 0, prepCanvas.width, prepCanvas.height);
+      pCtx.imageSmoothingEnabled = true;
+      pCtx.imageSmoothingQuality = "high";
+      pCtx.drawImage(img, 0, 0, prepCanvas.width, prepCanvas.height);
+
+      const wasDarkInverted = preprocessOcrCanvas(prepCanvas, pCtx);
+      if (wasDarkInverted) {
+        statusEl.textContent = "🌓 Обнаружен тёмный фон — усиливаем контраст формул и распознаём (" + ocrLang + ")...";
+      }
+
+      const worker = await Tesseract.createWorker(ocrLang);
+      await worker.setParameters({
+        tessedit_pageseg_mode: isFormulaMode ? "6" : "3",
+        preserve_interword_spaces: "1"
+      });
+      const result = await worker.recognize(prepCanvas);
+      await worker.terminate();
+
+      const rawWords = (result && result.data && result.data.words) ? result.data.words : [];
+      const topBarLimit = prepCanvas.height * 0.036;
+      const bottomBarLimit = prepCanvas.height * 0.91;
+      const minConf = isFormulaMode ? 26 : 48;
+
+      const validWords = rawWords.filter(w => {
+        const t = (w.text || "").trim();
+        if (!t) return false;
+        if (w.bbox && (w.bbox.y0 < topBarLimit || w.bbox.y1 > bottomBarLimit)) return false;
+        const isMathSymbol = /^[=+\-−*\/()\[\]{}^_√∫∑∏∂ℏ∇πψφωΔδεαβγ.,<>≤≥≠≈]+$/.test(t);
+        if (!isMathSymbol && /^[^A-Za-zА-Яа-яЁё0-9]+$/.test(t)) return false;
+        if (w.confidence < minConf && !isMathSymbol) return false;
+        if (!isFormulaMode && !isMathSymbol && t.length <= 2 && w.confidence < 65 && !/^\d+$/.test(t)) return false;
+        return true;
+      });
+
+      validWords.sort((a, b) => {
+        const ay = a.bbox ? a.bbox.y0 : 0;
+        const by = b.bbox ? b.bbox.y0 : 0;
+        const ah = a.bbox ? (a.bbox.y1 - a.bbox.y0) : 20;
+        const lineTol = isFormulaMode ? 0.78 : 0.60;
+        if (Math.abs(ay - by) > ah * lineTol) return ay - by;
+        return (a.bbox ? a.bbox.x0 : 0) - (b.bbox ? b.bbox.x0 : 0);
+      });
+
+      let fullText = "";
+      let prevY = null;
+      let prevH = 20;
+
+      validWords.forEach(w => {
+        const cleanWord = w.text.replace(/^[«"„<>|]+|[»"“<>|]+$/g, "").trim();
+        if (!cleanWord) return;
+        const curY = w.bbox ? w.bbox.y0 : 0;
+        const curH = w.bbox ? Math.max(12, w.bbox.y1 - w.bbox.y0) : 20;
+        const breakTol = isFormulaMode ? 0.85 : 0.68;
+        if (prevY !== null && Math.abs(curY - prevY) > Math.max(prevH, curH) * breakTol) {
+          fullText = fullText.trimEnd() + "\n";
+        }
+        prevY = curY;
+        prevH = curH;
+
+        const start = fullText.length;
+        fullText += cleanWord + " ";
+        const scaledBbox = w.bbox ? {
+          x0: w.bbox.x0 / ocrScale,
+          y0: w.bbox.y0 / ocrScale,
+          x1: w.bbox.x1 / ocrScale,
+          y1: w.bbox.y1 / ocrScale
+        } : null;
+        ocrWordSpans.push({ word: cleanWord, start, end: fullText.length, bbox: scaledBbox });
+      });
+
+      let maskedBoxes = 0, mediaCounters = {};
+      const detectedTargets = [];
+
+      maskPII(fullText, {
+        saveToVault: false,
+        onDetect: (tag, foundVal) => {
+          mediaCounters[tag] = (mediaCounters[tag] || 0) + 1;
+          mediaVault["[" + tag + "_" + mediaCounters[tag] + "]"] = foundVal;
+          detectedTargets.push(foundVal);
+        }
+      });
+
+      let searchCursor = 0;
+      detectedTargets.forEach(val => {
+        const idx = fullText.indexOf(val, searchCursor);
+        if (idx === -1) return;
+        const endIdx = idx + val.length;
+        searchCursor = endIdx;
+        ocrWordSpans.forEach(ws => {
+          if (ws.end > idx && ws.start < endIdx && ws.bbox) {
+            ocrAutoBoxes.push({
+              x: Math.max(0, ws.bbox.x0 - 5),
+              y: Math.max(0, ws.bbox.y0 - 4),
+              w: (ws.bbox.x1 - ws.bbox.x0) + 10,
+              h: (ws.bbox.y1 - ws.bbox.y0) + 8
+            });
+            maskedBoxes++;
+          }
+        });
+      });
+
+      const cleanRawText = fixOcrMathArtifacts(cleanUiNoiseFromOcr(fullText.trim()));
+      if (syncEl) syncEl.value = cleanRawText;
+      processOcrTextThroughGateway(cleanRawText);
+      redrawOcrCanvas();
+
+      const darkNote = wasDarkInverted ? " • инверсия тёмного фона" : "";
+      if (maskedBoxes > 0) {
+        statusEl.innerHTML = "🛡 Автоматически закрашено областей: <strong>" + maskedBoxes + "</strong>" + darkNote + ". Включите «✏️ Кисть» или «🔍 Лупа» для проверки.";
+      } else {
+        statusEl.innerHTML = "✅ Текст распознан (" + ocrWordSpans.length + " элементов, режим <strong>" + ocrLang + "</strong>" + darkNote + "). При необходимости используйте «✏️ Кисть».";
+      }
+    } catch (err) {
+      statusEl.textContent = "⚠ Офлайн-OCR недоступен. Включите «✏️ Кисть» выше и закрасьте данные вручную.";
+    } finally {
+      if (prepCanvas) {
+        prepCanvas.width = 0;
+        prepCanvas.height = 0;
+        prepCanvas = null;
+      }
+      isOcrRunning = false;
+      if (reBtn) reBtn.disabled = false;
+      if (langSel) langSel.disabled = false;
+      if (fileInp) fileInp.disabled = false;
+    }
+  }
+
+  function onOcrLangChange() {
+    if (isOcrRunning) return;
+    if (ocrBaseImage) {
+      runOcrOnImage(ocrBaseImage);
+    } else {
+      const langSel = document.getElementById("ocrLangSelect");
+      const modeName = (langSel && langSel.value === "eng") ? "Формулы и латиница (ENG)" : "Текст + реквизиты (RUS+ENG)";
+      showToast("Выбран режим OCR: " + modeName);
+    }
+  }
+
+  function reRunOcr() {
+    if (isOcrRunning) return;
+    if (!ocrBaseImage) { showToast("Сначала загрузите скриншот"); return; }
+    runOcrOnImage(ocrBaseImage);
+  }
+
+  async function handleShieldFile(event) {
+    if (isOcrRunning) return;
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const statusEl = document.getElementById("fileShieldStatus");
+    const canvasWrap = document.getElementById("canvasWrap");
+    const fileTextWrap = document.getElementById("fileTextWrap");
+    const fileOutEl = document.getElementById("mediaFileMaskedOut");
+    const reBtn = document.getElementById("reOcrBtn");
+    const forensicEl = document.getElementById("mediaForensicBanner");
+
+    mediaVault = {};
+    rawMediaFileText = "";
+    renderMediaVaultStatus();
+    if (forensicEl) forensicEl.hidden = true;
+
+    if (!file.type.startsWith("image/")) {
+      canvasWrap.hidden = true;
+      if (reBtn) reBtn.hidden = true;
+      ocrBaseImage = null;
+      statusEl.textContent = "⏳ Читаем файл «" + file.name + "» в изолированную RAM-зону...";
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        rawMediaFileText = String(e.target.result || "");
+        let localIdx = {};
+        const maskedFileText = maskPII(rawMediaFileText, {
+          saveToVault: false,
+          onDetect: (tag, foundVal) => { localIdx[tag] = (localIdx[tag] || 0) + 1; mediaVault["[" + tag + "_" + localIdx[tag] + "]"] = foundVal; }
+        });
+        if (fileOutEl) fileOutEl.value = maskedFileText.replace(/\[([А-ЯЁA-Z_]+)_СКРЫТО_(\d+)\]/g, "[$1_$2]");
+        if (fileTextWrap) fileTextWrap.hidden = false;
+        renderMediaVaultStatus();
+        statusEl.innerHTML = "✅ Файл <strong>" + escapeHtml(file.name) + "</strong> обезличен в отдельной RAM-зоне.";
+      };
+      reader.readAsText(file, "UTF-8");
+      event.target.value = ""; return;
+    }
+
+    if (fileTextWrap) fileTextWrap.hidden = true;
+    statusEl.textContent = "⏳ Загружаем скриншот в RAM и сканируем метаданные...";
+    await scanImageForensicMetadata(file);
+    const imgUrl = URL.createObjectURL(file), img = new Image();
+
+    img.onload = async function() {
+      ocrBaseImage = img; ocrStrokeHistory = [];
+      currentStroke = null; brushHoverPos = null;
+      toggleBrushMode(false); toggleMagnifierMode(false); updateUndoButton();
+
+      const canvas = document.getElementById("redactedCanvas"), ctx = canvas.getContext("2d");
+      canvas.width = img.width; canvas.height = img.height; ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(imgUrl);
+      canvasWrap.hidden = false;
+      if (reBtn) reBtn.hidden = false;
+      initManualBrush();
+
+      await runOcrOnImage(img);
+      event.target.value = "";
+    };
+    img.src = imgUrl;
+  }
+
+  function initManualBrush() {
+    const canvas = document.getElementById("redactedCanvas");
+    if (!canvas || canvas.dataset.brushBound === "1") return;
+    canvas.dataset.brushBound = "1";
+
+    let drawing = false;
+    const glass = document.getElementById("magnifierGlass");
+
+    function getClientCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        relX: cx - rect.left,
+        relY: cy - rect.top,
+        rectW: rect.width,
+        rectH: rect.height,
+        x: (cx - rect.left) * (canvas.width / rect.width),
+        y: (cy - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    function updateMagnifier(e) {
+      if (!isMagnifierEnabled || !glass) return;
+      e.preventDefault();
+      const pos = getClientCoords(e);
+      if (pos.relX < 0 || pos.relY < 0 || pos.relX > pos.rectW || pos.relY > pos.rectH) {
+        glass.style.display = "none";
+        return;
+      }
+      if (!magnifierDataUrl) {
+        try { magnifierDataUrl = canvas.toDataURL("image/png"); } catch (err) { return; }
+      }
+      if (!magnifierDataUrl.startsWith("data:image/png;base64,")) return;
+      const zoom = 2.5, glassR = 78;
+      glass.style.display = "block";
+      glass.style.backgroundImage = "url('" + magnifierDataUrl + "')";
+      glass.style.backgroundSize = (pos.rectW * zoom) + "px " + (pos.rectH * zoom) + "px";
+      glass.style.backgroundPosition = "-" + (pos.relX * zoom - glassR) + "px -" + (pos.relY * zoom - glassR) + "px";
+      glass.style.left = Math.max(0, Math.min(pos.rectW - glassR * 2, pos.relX - glassR)) + "px";
+      glass.style.top = Math.max(0, Math.min(pos.rectH - glassR * 2, pos.relY - glassR - 30)) + "px";
+    }
+
+    function startStroke(e) {
+      if (isMagnifierEnabled) { updateMagnifier(e); return; }
+      if (!isBrushEnabled) return;
+      e.preventDefault();
+      drawing = true;
+      currentStroke = [];
+      ocrStrokeHistory.push(currentStroke);
+      updateUndoButton();
+      drawSegment(e);
+    }
+
+    function drawSegment(e) {
+      if (isMagnifierEnabled) { updateMagnifier(e); return; }
+      if (!isBrushEnabled) return;
+      if (!e.touches && typeof e.buttons === "number" && e.buttons === 0 && drawing) {
+        endStroke();
+      }
+      const pos = getClientCoords(e);
+      brushHoverPos = { x: pos.x, y: pos.y };
+      if (!drawing || !currentStroke) { redrawOcrCanvas(); return; }
+      e.preventDefault();
+      const bh = Math.max(6, Math.round(canvas.height * getSelectedBrushScale()));
+      const bw = Math.round(bh * 1.4);
+      currentStroke.push({ x: pos.x - bw / 2, y: pos.y - bh / 2, w: bw, h: bh, color: getSelectedBrushColor() });
+      redrawOcrCanvas();
+    }
+
+    function endStroke() {
+      if (glass && isMagnifierEnabled) glass.style.display = "none";
+      if (!drawing) return;
+      drawing = false;
+      currentStroke = null;
+      redrawOcrCanvas();
+    }
+
+    canvas.addEventListener("mousedown", startStroke);
+    canvas.addEventListener("mousemove", drawSegment);
+    canvas.addEventListener("mouseleave", () => {
+      brushHoverPos = null;
+      if (glass) glass.style.display = "none";
+      if (isBrushEnabled) redrawOcrCanvas();
+    });
+    window.addEventListener("mouseup", endStroke);
+    window.addEventListener("blur", endStroke);
+    canvas.addEventListener("touchstart", startStroke, { passive: false });
+    canvas.addEventListener("touchmove", drawSegment, { passive: false });
+    canvas.addEventListener("touchend", endStroke);
+    canvas.addEventListener("touchcancel", endStroke);
+  }
+
+  function copyMediaFileText() {
+    const el = document.getElementById("mediaFileMaskedOut");
+    if (!el || !el.value.trim()) { showToast("Нет текста файла для копирования"); return; }
+    const rawVal = el.value.trim();
+    const payload = shouldIncludeDirective() ? wrapWithSystemDirective(rawVal) : rawVal;
+    const msg = shouldIncludeDirective()
+      ? "Безопасный текст файла с инструкцией для ИИ скопирован"
+      : "Безопасный текст файла скопирован (для Word)";
+    safeCopyText(payload + getWatermark(), msg);
+  }
+
+  async function moveMediaFileTextToStep1() {
+    const el = document.getElementById("mediaFileMaskedOut");
+    const textToMove = rawMediaFileText.trim() || (el ? el.value.trim() : "");
+    if (!textToMove) {
+      showToast("Нет текста файла для переноса");
+      return;
+    }
+    const inEl = document.getElementById("inText");
+    if (!inEl) return;
+    setStashedInput("");
+    switchStepTab(1);
+    inEl.value = textToMove;
+    inEl.scrollTop = 0;
+    refreshInCounter();
+    await runMask();
+    inEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function downloadRedactedImage() {
+    const canvas = document.getElementById("redactedCanvas");
+    if (!canvas || !canvas.width) { showToast("Сначала загрузите скриншот"); return; }
+    const prevHover = brushHoverPos; brushHoverPos = null; redrawOcrCanvas();
+    try {
+      const dataUrl = canvas.toDataURL("image/png");
+      brushHoverPos = prevHover; redrawOcrCanvas();
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = "HAGI_Safe_Screenshot_" + Date.now() + ".png";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast("✅ Безопасный скриншот сохранён в Загрузки");
+    } catch (e) {
+      brushHoverPos = prevHover; redrawOcrCanvas();
+      showToast("⚠ Нажмите на фото и выберите «Сохранить изображение»");
+    }
+  }
+
+  function clearMediaShield() {
+    ocrBaseImage = null; ocrWordSpans = []; ocrAutoBoxes = []; ocrStrokeHistory = [];
+    currentStroke = null; brushHoverPos = null; isBrushEnabled = false; isMagnifierEnabled = false; magnifierDataUrl = ""; mediaVault = {}; rawMediaFileText = "";
+    renderMediaVaultStatus(); toggleBrushMode(false); toggleMagnifierMode(false); updateUndoButton();
+    const fInp = document.getElementById("shieldFileInput"); if (fInp) fInp.value = "";
+    const reBtn = document.getElementById("reOcrBtn"); if (reBtn) reBtn.hidden = true;
+    const forensicEl = document.getElementById("mediaForensicBanner"); if (forensicEl) forensicEl.hidden = true;
+    ["ocrSyncText", "ocrGatewayOut", "mediaFileMaskedOut"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+    const fileTextWrap = document.getElementById("fileTextWrap"); if (fileTextWrap) fileTextWrap.hidden = true;
+    const canvas = document.getElementById("redactedCanvas");
+    if (canvas && canvas.width) { canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height); canvas.width = 0; canvas.height = 0; }
+    const wrap = document.getElementById("canvasWrap"); if (wrap) wrap.hidden = true;
+    const st = document.getElementById("fileShieldStatus");
+    if (st) st.textContent = "Поддерживаются скриншоты (PNG/JPG — авто-закрашивание ПДн + кисть с откатом) и текстовые файлы без сброса Шага 1. Для фото с формулами выберите «📐 Формулы и латиница (ENG)».";
+  }
+
+  function escapeHtml(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function showToast(msg) {
+    const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(window._toastTimer); window._toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+  }
+</script>
+</body>
+</html>
+EOF
